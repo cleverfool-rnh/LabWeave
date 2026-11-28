@@ -156,7 +156,7 @@ function yamlField(key: string, value: unknown, newline: string): string {
 }
 
 /** Only replace the edited entries; YAML's serializer would rewrite unknown fields and comments. */
-function patchYaml(source: string, patch: LibraryItemPatch): string {
+function patchYaml(source: string, patch: LibraryItemPatch & { pdf?: string }): string {
   const { document, values } = parseLibraryYaml(source);
   if (!isMap(document.contents)) throw new Error("library.invalidFrontmatter");
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
@@ -227,10 +227,10 @@ export function splitLibraryNote(bytes: Uint8Array): {
   throw new Error("library.invalidFrontmatter");
 }
 
-export function updateLibraryNote(bytes: Uint8Array, patch: LibraryItemPatch): Uint8Array {
+export function updateLibraryNote(bytes: Uint8Array, patch: LibraryItemPatch, pdf?: string): Uint8Array {
   validateLibraryPatch(patch);
   const { opening, yaml, closing, body } = splitLibraryNote(bytes);
-  const header = new TextEncoder().encode(opening + patchYaml(yaml, patch) + closing);
+  const header = new TextEncoder().encode(opening + patchYaml(yaml, { ...patch, pdf }) + closing);
   const result = new Uint8Array(header.length + body.length);
   result.set(header);
   result.set(body, header.length);

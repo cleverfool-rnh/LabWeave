@@ -45,15 +45,20 @@ function tidy(value: unknown): string {
 }
 
 /** 发一次请求。断网、超时、读到一半断了都是一回事：连不上（library.lookupNetwork）；404 是查不到 */
-async function request<T>(url: string, read: (response: Response) => Promise<T>, timeout = 10000): Promise<T> {
+async function request<T>(
+  send: (signal: AbortSignal) => Promise<Response>,
+  read: (response: Response) => Promise<T>,
+  timeout = 10000,
+): Promise<T> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeout);
   try {
-    const response = await fetch(url, { signal: stop.signal });
+    const response = await send(stop.signal);
     if (response.ok) return await read(response);
+    await response.body?.cancel();
     throw new Error(response.status === 404 ? "library.lookupNotFound" : "library.lookupNetwork");
   } catch (error) {
-    throw error instanceof Error && error.message === "library.lookupNotFound"
+    throw error instanceof Error && ["library.lookupNotFound", "library.lookupNoPdf"].includes(error.message)
       ? error
       : new Error("library.lookupNetwork");
   } finally {
@@ -61,7 +66,11 @@ async function request<T>(url: string, read: (response: Response) => Promise<T>,
   }
 }
 
-const get = (url: string) => request(url, (response) => response.text());
+const get = (url: string) =>
+  request(
+    (signal) => fetch(url, { signal }),
+    (response) => response.text(),
+  );
 
 const crossrefTypes: Record<string, string> = {
   "journal-article": "期刊文章",
@@ -73,10 +82,7 @@ const crossrefTypes: Record<string, string> = {
   dissertation: "学位论文",
 };
 
-async function fromCrossref(doi: string): Promise<CreateLibraryItemFields> {
-  const work = record(
-    record(JSON.parse(await get(`https://api.crossref.org/works/${encodeURIComponent(doi)}`))).message,
-  );
+function crossrefFields(work: Json, doi: string): CreateLibraryItemFields {
   const first = (value: unknown) => tidy(list(value)[0]);
   const title = first(work.title);
   if (!title) throw new Error("library.lookupNotFound");
@@ -97,6 +103,10 @@ async function fromCrossref(doi: string): Promise<CreateLibraryItemFields> {
     url: tidy(work.URL) || `https://doi.org/${doi}`,
     abstract: tidy(work.abstract).replace(/^abstract\s*/i, ""),
   };
+}
+
+async function crossref(query: string): Promise<Json> {
+  return record(record(JSON.parse(await get(`https://api.crossref.org/works${query}`))).message);
 }
 
 async function fromArxiv(id: string): Promise<CreateLibraryItemFields> {
@@ -120,11 +130,24 @@ async function fromArxiv(id: string): Promise<CreateLibraryItemFields> {
   };
 }
 
-/** 按编号联网查这篇文献。只发出编号本身。查不到抛 library.lookupNotFound，连不上抛 library.lookupNetwork */
-export function lookupPaper(id: PaperId): Promise<CreateLibraryItemFields> {
-  if (id.arxiv) return fromArxiv(id.arxiv);
-  if (id.doi) return fromCrossref(id.doi);
-  return Promise.reject(new Error("library.lookupNoId"));
+type PaperLookup = { fields: CreateLibraryItemFields; pdfUrls: string[] };
+
+export async function lookupPaperForImport(id: PaperId): Promise<PaperLookup> {
+  if (id.arxiv) return { fields: await fromArxiv(id.arxiv), pdfUrls: [] };
+  if (!id.doi) throw new Error("library.lookupNoId");
+  const work = await crossref(`/${encodeURIComponent(id.doi)}`);
+  const pdfUrls = list(work.link)
+    .map(record)
+    .filter(
+      (link) =>
+        /^application\/pdf\b/i.test(tidy(link["content-type"])) || /(?:\.pdf|\/e?pdf)(?:$|[/?#])/i.test(tidy(link.URL)),
+    )
+    .map((link) => tidy(link.URL));
+  return { fields: crossrefFields(work, id.doi), pdfUrls };
+}
+
+export async function lookupPaper(id: PaperId): Promise<CreateLibraryItemFields> {
+  return (await lookupPaperForImport(id)).fields;
 }
 
 /** 只留字母和数字再比：PDF 里的标题会断行、带连字符、用连字（ﬁ） */
@@ -133,6 +156,23 @@ const plain = (value: string) =>
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
+
+export function matchingPapers<T extends LibraryItemFields>(items: T[], fields: CreateLibraryItemFields): T[] {
+  const ids = (paper: CreateLibraryItemFields) => findPaperId(`${paper.doi ?? ""} arXiv:${paper.arxiv ?? ""}`);
+  const incoming = ids(fields);
+  const title = plain(fields.title ?? "");
+  const byId: T[] = [];
+  const byTitle: T[] = [];
+  for (const item of items) {
+    if (item.trashed) continue;
+    const existing = ids(item);
+    if (incoming.doi && existing.doi && incoming.doi !== existing.doi) continue;
+    if (incoming.arxiv && existing.arxiv && incoming.arxiv.toLowerCase() !== existing.arxiv.toLowerCase()) continue;
+    if ((incoming.doi && existing.doi) || (incoming.arxiv && existing.arxiv)) byId.push(item);
+    else if (title && title === plain(item.title)) byTitle.push(item);
+  }
+  return byId.length ? byId : byTitle;
+}
 
 /** PDF 自带的「标题」常常是排版软件留下的文件名，这种不能用 */
 const usableTitle = (title: string) =>
@@ -143,7 +183,7 @@ const usableTitle = (title: string) =>
 /**
  * 导入 PDF 时认出它是哪篇，和 Zotero 的「抓取元数据」一个意思：
  * 在本机读开头两页找 DOI 或 arXiv 编号，拿编号联网查（PDF 内容不上传）；
- * 没有编号、查不到或对不上时，退回 PDF 自带的标题和作者。
+ * 编号不够时用 PDF 自带的标题查，只接受标题相符的唯一结果。
  */
 export async function recognizePdf(path: string): Promise<RecognizedPdf> {
   let head = { text: "", title: "", author: "" };
@@ -154,19 +194,41 @@ export async function recognizePdf(path: string): Promise<RecognizedPdf> {
     // 加密、损坏的 PDF 读不出文字，但照样可以导入，原因交给界面提示
     problem = error;
   }
-  const id = findPaperId(head.text);
+  let id = findPaperId(head.text);
+  const title = usableTitle(head.title);
   if (id.arxiv || id.doi) {
     try {
       const fields = await lookupPaper(id);
       // 第一页偶尔会出现别的文献的 DOI：标题在这篇 PDF 开头找不到，就不采用
-      if (id.arxiv || plain(head.text).includes(plain(fields.title ?? "").slice(0, 30)))
+      const onlineTitle = plain(fields.title ?? "");
+      if (
+        id.arxiv ||
+        (onlineTitle && (plain(title) === onlineTitle || plain(head.text).includes(onlineTitle.slice(0, 30))))
+      )
         return { fields, source: "online" };
+      id = {};
       problem = new Error("library.lookupMismatch");
     } catch (error) {
       problem = error;
     }
   }
-  const title = usableTitle(head.title);
+  // 有些 PDF 把本地文件路径写进标题栏，这类值只留在本机。
+  const searchTitle = plain(title) && title.length <= 500 && !/^(?:[a-z]:[\\/]|[\\/]|file:)/i.test(title);
+  if (searchTitle && !(problem instanceof Error && problem.message === "library.lookupNetwork")) {
+    try {
+      const results = await crossref(`?query.bibliographic=${encodeURIComponent(title)}&rows=5`);
+      const matches = list(results.items)
+        .map(record)
+        .filter((work) => plain(tidy(list(work.title)[0])) === plain(title) && typeof work.DOI === "string");
+      if (matches.length === 1) {
+        const doi = findPaperId(tidy(matches[0].DOI)).doi;
+        if (doi) return { fields: crossrefFields(matches[0], doi), source: "online" };
+      }
+      problem ??= new Error("library.lookupNotFound");
+    } catch (error) {
+      problem = error;
+    }
+  }
   return {
     fields: {
       title,
@@ -176,8 +238,7 @@ export async function recognizePdf(path: string): Promise<RecognizedPdf> {
             .map((name) => name.trim())
             .filter(Boolean)
         : [],
-      // 编号只在联网时没连上的情况下留着；对不上的 DOI 不是这篇的
-      ...(problem instanceof Error && problem.message === "library.lookupMismatch" ? {} : id),
+      ...id,
     },
     source: title ? "pdf" : "none",
     problem,
@@ -195,7 +256,7 @@ export async function lookupItem(item: {
 }): Promise<CreateLibraryItemFields> {
   const id = findPaperId(`${item.doi ?? ""} ${item.arxiv ? `arXiv:${item.arxiv}` : ""}`);
   if (id.doi) {
-    const found = await fromCrossref(id.doi).catch((error: unknown) => {
+    const found = await lookupPaper({ doi: id.doi }).catch((error: unknown) => {
       if (id.arxiv && error instanceof Error && error.message === "library.lookupNotFound") return undefined;
       throw error;
     });
@@ -240,20 +301,66 @@ export function lookupChanges(
   return { fill, replace };
 }
 
-/** 把 arXiv 上这篇的 PDF 下回来。公开文件，只发出编号；拿到的不是 PDF 就抛 library.lookupNoPdf */
-export async function downloadArxivPdf(id: string): Promise<Uint8Array> {
-  // 地址是拿编号拼的，编号必须就是编号
-  if (!new RegExp(`^${ARXIV_ID}$`, "i").test(id)) throw new Error("library.lookupNoId");
+async function fetchPdf(url: string, signal: AbortSignal): Promise<Response> {
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    const target = new URL(url);
+    if (target.protocol === "http:") target.protocol = "https:";
+    const host = target.hostname.toLowerCase().replace(/\.$/, "");
+    if (
+      target.protocol !== "https:" ||
+      target.username ||
+      target.password ||
+      target.port ||
+      !host.includes(".") ||
+      /(?:^|\.)(?:localhost|local|internal|lan|home\.arpa)$|\.\d+$/.test(host)
+    ) {
+      throw new Error("library.lookupNoPdf");
+    }
+    const response = await fetch(target.href, {
+      signal,
+      headers: { Accept: "application/pdf" },
+      maxRedirections: 0,
+      redirect: "manual",
+    });
+    if ([401, 403, 404, 406, 410].includes(response.status)) {
+      await response.body?.cancel();
+      throw new Error("library.lookupNoPdf");
+    }
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (!location) break;
+    url = new URL(location, target).href;
+  }
+  throw new Error("library.lookupNoPdf");
+}
+
+async function downloadPdf(url: string): Promise<Uint8Array> {
   const bytes = await request(
-    `https://arxiv.org/pdf/${id}`,
+    (signal) => fetchPdf(url, signal),
     async (response) => new Uint8Array(await response.arrayBuffer()),
     60000,
-  ).catch((error: unknown) => {
-    throw error instanceof Error && error.message === "library.lookupNotFound"
-      ? new Error("library.lookupNoPdf")
-      : error;
-  });
-  // 撤稿或只交了源码的，arXiv 回的是一张网页
+  );
   if (new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") throw new Error("library.lookupNoPdf");
   return bytes;
+}
+
+export async function downloadArxivPdf(id: string): Promise<Uint8Array> {
+  if (!new RegExp(`^${ARXIV_ID}$`, "i").test(id)) throw new Error("library.lookupNoId");
+  return downloadPdf(`https://arxiv.org/pdf/${id}`);
+}
+
+export async function downloadPaperPdf({ fields, pdfUrls }: PaperLookup) {
+  if (fields.arxiv) return downloadArxivPdf(fields.arxiv);
+  if (!fields.doi) throw new Error("library.lookupNoId");
+  const resolver = `https://doi.org/${fields.doi.split("/").map(encodeURIComponent).join("/")}`;
+  let problem: unknown;
+  for (const url of [...new Set([...pdfUrls, resolver])]) {
+    try {
+      return await downloadPdf(url);
+    } catch (error) {
+      problem = error;
+    }
+  }
+  throw problem;
 }
