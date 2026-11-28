@@ -8,7 +8,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tauri-apps/plugin-http", () => ({ fetch: mocks.fetch }));
 vi.mock("./PdfTools", () => ({ readPdfHead: mocks.head }));
 
-import { downloadArxivPdf, findPaperId, lookupChanges, lookupItem, lookupPaper, recognizePdf } from "./LibraryLookup";
+import {
+  downloadArxivPdf,
+  downloadPaperPdf,
+  findPaperId,
+  lookupChanges,
+  lookupItem,
+  lookupPaper,
+  lookupPaperForImport,
+  recognizePdf,
+} from "./LibraryLookup";
 
 const reply = (body: string, status = 200) => ({ ok: status < 400, status, text: async () => body });
 const crossref = JSON.stringify({
@@ -117,6 +126,31 @@ describe("looking a paper up online", () => {
 });
 
 describe("recognising an imported PDF", () => {
+  it("looks up only the embedded title and requires a unique matching result", async () => {
+    const title = "Learning fast solvers & more";
+    const work = {
+      title: ["Learning fast solvers &amp; more"],
+      DOI: "10.1000/example.1",
+      author: [{ name: "Example Group" }],
+      issued: { "date-parts": [[2023]] },
+    };
+    mocks.head.mockResolvedValue({ text: "Unrelated page contents", title, author: "" });
+    const results = (items: unknown[]) => reply(JSON.stringify({ message: { items } }));
+    const other = { ...work, title: ["Learning different solvers"] };
+    mocks.fetch.mockResolvedValueOnce(results([other, work]));
+    expect(await recognizePdf("/paper.pdf")).toMatchObject({
+      source: "online",
+      fields: { title, doi: "10.1000/example.1", authors: ["Example Group"], year: "2023" },
+    });
+    expect(mocks.fetch.mock.calls[0][0]).toBe(
+      `https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(title)}&rows=5`,
+    );
+    for (const items of [[other], [work, { ...work, DOI: "10.1000/another" }]]) {
+      mocks.fetch.mockResolvedValueOnce(results(items));
+      expect(await recognizePdf("/paper.pdf")).toMatchObject({ source: "pdf", fields: { title, authors: [] } });
+    }
+  });
+
   it("uses the arXiv stamp on the first page", async () => {
     mocks.head.mockResolvedValue({ text: "DiffusionPDE\narXiv:2406.17763v2 [cs.LG]", title: "", author: "" });
     mocks.fetch.mockResolvedValue(reply(arxivFeed));
@@ -201,7 +235,8 @@ describe("filling in an item that is already in the library", () => {
     expect(mocks.head).toHaveBeenCalledWith("/library/a.pdf");
 
     mocks.head.mockResolvedValue({ text: "no identifier", title: "Some Title", author: "" });
-    await expect(lookupItem({ pdfPath: "/library/a.pdf" })).rejects.toThrow("library.lookupNoIdItem");
+    mocks.fetch.mockResolvedValue(reply('{"message":{"items":[]}}'));
+    await expect(lookupItem({ pdfPath: "/library/a.pdf" })).rejects.toThrow("library.lookupNotFound");
     mocks.head.mockResolvedValue({ text: "doi:10.1000/example.1", title: "", author: "" });
     mocks.fetch.mockRejectedValue(new Error("offline"));
     await expect(lookupItem({ pdfPath: "/library/a.pdf" })).rejects.toThrow("library.lookupNetwork");
@@ -273,11 +308,41 @@ describe("filling in an item that is already in the library", () => {
   });
 });
 
-describe("downloading the PDF of an arXiv paper", () => {
+describe("downloading a paper's PDF", () => {
   const file = (text: string, status = 200) => ({
     ok: status < 400,
     status,
     arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+  });
+
+  it("tries the DOI's PDF links, skipping an inaccessible version and ignoring links to other formats", async () => {
+    const work = JSON.parse(crossref).message;
+    work.link = [
+      { "content-type": "text/xml", URL: "https://example.org/full.xml" },
+      { "content-type": "application/pdf", URL: "https://example.org/restricted" },
+      { "content-type": "application/pdf", URL: "https://example.org/open" },
+    ];
+    mocks.fetch
+      .mockResolvedValueOnce(reply(JSON.stringify({ message: work })))
+      .mockResolvedValueOnce(file("<html>Sign in</html>"))
+      .mockResolvedValueOnce(file("%PDF-1.7"));
+    const paper = await lookupPaperForImport({ doi: "10.1000/example.1" });
+    expect(new TextDecoder().decode(await downloadPaperPdf(paper))).toBe("%PDF-1.7");
+    expect(mocks.fetch.mock.calls.slice(1).map(([url]) => url)).toEqual([
+      "https://example.org/restricted",
+      "https://example.org/open",
+    ]);
+  });
+
+  it("also asks the DOI resolver for a PDF and refuses a redirect to a local address", async () => {
+    const paper = { fields: { doi: "10.1000/example" }, pdfUrls: [] };
+    mocks.fetch.mockResolvedValueOnce({ status: 302, headers: new Headers({ location: "https://localhost/paper" }) });
+    await expect(downloadPaperPdf(paper)).rejects.toThrow("library.lookupNoPdf");
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      "https://doi.org/10.1000/example",
+      expect.objectContaining({ headers: { Accept: "application/pdf" }, maxRedirections: 0 }),
+    );
   });
 
   it("fetches the public PDF by number and returns its bytes", async () => {

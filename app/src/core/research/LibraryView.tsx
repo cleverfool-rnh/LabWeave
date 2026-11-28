@@ -68,8 +68,15 @@ import {
   type LibrarySnapshot,
   type ReadStatus,
 } from "./Library";
-import type { CreateLibraryItemFields, LibraryItemPatch } from "./LibraryFormat";
-import { downloadArxivPdf, findPaperId, lookupChanges, lookupItem, lookupPaper, recognizePdf } from "./LibraryLookup";
+import type { LibraryItemPatch } from "./LibraryFormat";
+import {
+  downloadPaperPdf,
+  findPaperId,
+  lookupChanges,
+  lookupItem,
+  lookupPaperForImport,
+  recognizePdf,
+} from "./LibraryLookup";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import ZoteroSyncDialog from "./ZoteroSyncDialog";
 
@@ -255,24 +262,29 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
 
   const run = (task: () => Promise<unknown>) => void task().then(refresh).catch(reportError);
   const targetCollections = scope.kind === "collection" ? [scope.path] : [];
-  /** 库里已经有同一个 DOI 或 arXiv 编号的文献时，选中它并先问一声 */
-  const mayAdd = async (fields: CreateLibraryItemFields) => {
-    const same = snapshot?.items.find(
-      (item) =>
-        !item.trashed &&
-        ((!!fields.doi && item.doi?.toLowerCase() === fields.doi) || (!!fields.arxiv && item.arxiv === fields.arxiv)),
-    );
-    if (!same) return true;
-    setSelected(same.key);
+  const choosePaper = async (matches: LibraryItem[]): Promise<LibraryItem | "cancel" | "new"> => {
     const answer = await Dialog.buttons(
       t("library.lookup.duplicateTitle"),
-      t("library.lookup.duplicateDescription", { title: same.title }),
+      [t("library.lookup.duplicateDescription"), ...matches.map((item) => `${item.title}\n${item.dir}`)].join("\n"),
       [
         { id: "cancel", label: t("library.lookup.cancel"), variant: "ghost" },
-        { id: "add", label: t("library.lookup.addAnyway") },
+        { id: "new", label: t("library.lookup.addAnyway"), variant: "outline" },
+        ...matches.map((item, index) => ({
+          id: String(index),
+          label: matches.length === 1 ? t("library.lookup.useExisting") : item.key,
+        })),
       ],
     );
-    return answer === "add";
+    if (answer === "new" || answer === "cancel") return answer;
+    const match = matches[Number(answer)];
+    if (!items.some((item) => item.key === match.key)) {
+      setScope({ kind: "all" });
+      setTags([]);
+      setStatus(undefined);
+      setText("");
+    }
+    setSelected(match.key);
+    return match;
   };
   const importPdf = () =>
     run(async () => {
@@ -289,8 +301,8 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
       const working = toast.loading(t("library.lookup.reading", { name }));
       const found = await recognizePdf(pdf).finally(() => toast.dismiss(working));
       const fields = { ...found.fields, title: found.fields.title || name, collections: targetCollections };
-      if (!(await mayAdd(fields))) return;
-      const item = await createItem(root, fields, pdf);
+      const item = await createItem(root, fields, pdf, choosePaper);
+      if (!item) return;
       setSelected(item.key);
       if (found.source === "online") toast.success(t("library.lookup.found", { title: item.title }));
       else
@@ -310,22 +322,28 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
       });
       if (!input?.trim()) return;
       const working = toast.loading(t("library.lookup.searching"));
-      const found = await lookupPaper(findPaperId(input.trim())).finally(() => toast.dismiss(working));
-      const fields = { ...found, collections: targetCollections };
-      if (!(await mayAdd(fields))) return;
-      // arXiv 上的 PDF 是公开的，和 Zotero 一样顺手下回来；下不动也照样建条目，原因告诉用户
-      let pdf: Uint8Array | undefined;
+      const found = await lookupPaperForImport(findPaperId(input.trim())).finally(() => toast.dismiss(working));
+      const fields = { ...found.fields, collections: targetCollections };
       let problem: unknown;
-      if (found.arxiv) {
+      const getPdf = async () => {
         const downloading = toast.loading(t("library.lookup.downloading"));
-        pdf = await downloadArxivPdf(found.arxiv)
-          .catch((error: unknown) => void (problem = error))
-          .finally(() => toast.dismiss(downloading));
-      }
-      const item = await createItem(root, fields, pdf);
+        try {
+          return await downloadPaperPdf(found);
+        } catch (error) {
+          problem = error;
+          return undefined;
+        } finally {
+          toast.dismiss(downloading);
+        }
+      };
+      const item = await createItem(root, fields, getPdf, choosePaper);
+      if (!item) return;
       setSelected(item.key);
-      if (problem) toast.warning(t("library.lookup.pdfFailed", { title: item.title, reason: libraryError(problem) }));
-      else toast.success(t("library.lookup.found", { title: item.title }));
+      if (problem) {
+        toast.warning(t("library.lookup.pdfFailed", { title: item.title, reason: libraryError(problem) }), {
+          action: { label: t("library.lookup.openFolder"), onClick: () => void shellOpen(item.dir).catch(reportError) },
+        });
+      } else toast.success(t("library.lookup.found", { title: item.title }));
     });
   const newItem = () =>
     run(async () => {
