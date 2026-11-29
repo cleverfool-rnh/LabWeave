@@ -249,6 +249,37 @@ export class SectionRenderer {
   //   return new Vector(ratio * fontHeight, fontHeight);
   // }
 
+  /**
+   * 拖小方块调范围时的提示：松手后会进来的节点描上选中色，会出去的盖一层底色变淡、描虚线。
+   * 要盖在节点上面，所以不在 render 里画，由渲染器在画完所有节点以后调。
+   */
+  renderResizePreviews(): void {
+    const style = this.project.stageStyleManager.currentStyle;
+    const radius = Renderer.NODE_ROUNDED_RADIUS * this.project.camera.currentScale;
+    for (const section of this.project.stageManager.getSections()) {
+      if (!section.resizePreview) continue;
+      for (const entity of section.resizePreview.joining) {
+        this.project.shapeRenderer.renderRect(
+          this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle()),
+          style.CollideBoxSelected.toNewAlpha(0.12),
+          style.CollideBoxSelected.toNewAlpha(1),
+          2,
+          radius,
+        );
+      }
+      for (const entity of section.resizePreview.leaving) {
+        this.project.shapeRenderer.renderDashedRect(
+          this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle()),
+          style.Background.toNewAlpha(0.6),
+          style.StageObjectBorder.toNewAlpha(0.5),
+          1.5,
+          radius,
+          4,
+        );
+      }
+    }
+  }
+
   render(section: Section): void {
     if (section.isHiddenBySectionCollapse) {
       return;
