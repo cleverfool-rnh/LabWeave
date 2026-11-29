@@ -1557,3 +1557,14 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 去掉的东西：设置里的「自定义右键菜单」页（`customization/context-menu.tsx`）、设置项 `contextMenuConfig` 和它在启动时的合并逻辑、`ResearchContextMenu.ts`。设置弹窗的「菜单」页只剩饼状菜单，页签改叫「饼状菜单」。旧的 `settings.json` 里留着的 `contextMenuConfig` 会被忽略。
 - 菜单里不再有的项：「复制图片到系统剪贴板」（单选一张图片时「复制」本来就是复制图片）。其余原版小工具都还在，收在「更多」「对齐」「连线」「颜色」几个子菜单里。
 - 测试：新增 `BoardContextMenu.test.ts`（每个命令都注册过、中英文都有名字、不重复；快捷键的显示写法），删掉 `ResearchContextMenu.test.ts`；`Locales.test.ts` 跟着新的文案结构改，右键菜单的名字只要求维护的三份语言文件里有。
+
+### 126. 复制白板上的节点，能贴到别的软件里成为图片（2026-11-28）
+
+- 原来 Cmd/Ctrl+C 只在「单选一张图片节点」时往系统剪贴板放图片；别的情况放的是文本节点的文字，没有文本节点（比如选的是文件卡片）就什么都不放。所以贴到聊天、文档里拿不到图。
+- 新增 `app/src/core/research/BoardSnapshot.ts`（`renderBoardImage`）：把白板或其中一部分对象画成一张 PNG。借白板自己的渲染器，临时把画布和镜头换成这次要的，画一帧立刻换回来，中间不让出执行权，屏幕上看不出变化；只画给定的对象和它们之间的连线，不画网格、选中框和没选中的东西，四周留 24 的空，默认放大一倍，最长边不超过 4096 像素。没上过屏的图片卡片先等位图解出来（最多等 1.5 秒）。原有的截图函数要固定等 1 秒并停掉白板刷新，没有用它。
+- `app/src/core/render/canvas2d/renderer.tsx`：加 `renderStageForSnapshot`，只画底色和舞台对象；`isOverView` 认一份「只画这些」的名单，出图时临时设上。
+- `copyEngine.tsx`：复制时系统剪贴板里同时放选中内容的图片和其中的文字（用网页剪贴板接口，能两样一起放）；WebView 不放行时退回原生接口，原生接口一次只能放一样，放图片，画不出图才只放文字。只选一张图片节点时照旧放原图。写系统剪贴板挪到复制一开始就发起，赶在用户按键的那一下里。复制文字时原来弹的「已将选中的文本复制到系统剪贴板」不再弹。
+- 贴回白板（同一块或另一块）不受影响：用的还是软件自己的剪贴板里的节点，复制后记下的系统剪贴板指纹照旧用来判断用户有没有在别处复制过新东西。
+- 右键菜单加「复制为图片」（`copyEngine.copyAsImage`）：只放图片，不动软件自己的剪贴板，之后在白板里粘贴，贴上来的也是这张图。
+- 文案：`contextMenu.copyAsImage`、`research.clipboard.copiedAsImage`；`zh_TW.yml` 重新生成。
+- 测试：新增 `BoardSnapshot.test.ts`（尺寸、只画给定对象、画完把画布镜头和选中状态还原、出错也还原）；`copyEngine.test.ts` 加四条（图片和文字一起交给网页剪贴板、被拒绝时退回原生接口、放过图片以后贴回白板仍是节点、复制为图片）。网页剪贴板接口在真的 WebView 里放不放行，测试环境验不了，要手测。

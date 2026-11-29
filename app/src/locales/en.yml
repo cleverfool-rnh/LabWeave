@@ -1383,6 +1383,7 @@ contextMenu:
   wrapText: Wrap Text
   rotateClockwise90: Rotate Right 90°
   rotateCounterClockwise90: Rotate Left 90°
+  copyAsImage: Copy as Image
   moveOutOfSection: Remove from Section
   fitSectionToContent: Fit to Content
   colorNone: No Fill
@@ -3590,6 +3591,7 @@ research:
       useOriginal: Link original files
   clipboard:
     nothingToPaste: The clipboard has no text or image that can be pasted onto the board
+    copiedAsImage: Copied as image
   workspace:
     title: Boards
     noFolder: No research folder chosen yet

@@ -46,6 +46,7 @@ import {
   Ellipsis,
   ExternalLink,
   Flag,
+  ImageIcon,
   Minimize2,
   Minus,
   MoveHorizontal,
@@ -498,6 +499,12 @@ export default function MyContextMenuContent() {
         [
           command("cut", { always: true }),
           command("copy", { always: true }),
+          selected.length > 0 && (
+            <Item key="copyAsImage" onSelect={() => void p.copyEngine.copyAsImage()}>
+              <ImageIcon />
+              {t("copyAsImage")}
+            </Item>
+          ),
           command("paste", { always: true }),
           command("deleteSelectedStageObjects", { always: true, destructive: true }),
         ],

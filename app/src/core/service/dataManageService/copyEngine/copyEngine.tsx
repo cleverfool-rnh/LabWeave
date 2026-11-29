@@ -4,6 +4,7 @@ import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
+import { renderBoardImage } from "@/core/research/BoardSnapshot";
 import { resolveSourcePath, rewriteSerializedFileCardPaths, toStoredSourcePath } from "@/core/research/FileCardFactory";
 import { rotatedImageBlob } from "@/core/research/ImageRotation";
 import { nudgeEntitiesOutOfOverlap } from "@/core/research/OverlapResolver";
@@ -103,6 +104,8 @@ export class CopyEngine {
       return null;
     }
     const copiedStageObjects = CopyEngineUtils.getAllStageObjectFromEntities(this.project, selectedEntities);
+    // 系统剪贴板要在按键、点菜单的这一下里就开始写（WebView 只在用户操作的当下放行），所以放在最前面，等到后面再看结果
+    const systemClipboardWritten = this.writeSystemClipboard(selectedEntities, copiedStageObjects);
 
     // 收集所有需要复制的附件（ImageNode 和 SvgNode 的附件）
     const attachmentMap = await CopyEngineUtils.collectAttachmentFromStageObjects(this.project, copiedStageObjects);
@@ -124,15 +127,18 @@ export class CopyEngine {
     const rect = Rectangle.getBoundingRectangle(selectedEntities.map((it) => it.collisionBox.getRectangle()));
     this.project.effects.addEffect(new RectangleNoteReversedEffect(new ProgressNumber(0, 100), rect, Color.Green));
 
-    await this.writeSystemClipboard(selectedEntities);
+    await systemClipboardWritten;
     // 记下复制完成时系统剪贴板里是什么，粘贴时对比，就知道用户之后有没有在别处复制新东西
     VirtualClipboard.rememberSystemClipboardText(copyGeneration, await readSystemClipboardSnapshot());
     return selectedEntities;
   }
 
-  private async writeSystemClipboard(selectedEntities: Entity[]) {
-    // 更新系统剪贴板
-    // 如果只有一张图片就直接复制图片
+  /**
+   * 系统剪贴板里放一张选中内容的图片，连同其中文本节点的文字：贴到聊天、文档里是图，贴到只收文字的地方是字。
+   * 贴回白板不看这些，用的是虚拟剪贴板里的节点。
+   */
+  private async writeSystemClipboard(selectedEntities: Entity[], copiedStageObjects: StageObject[]) {
+    // 只有一张图片时放原图，比照着白板画一遍清楚
     if (selectedEntities.length === 1 && selectedEntities[0] instanceof ImageNode) {
       const imageNode = selectedEntities[0] as ImageNode;
       const blob = this.project.attachments.get(imageNode.attachmentId);
@@ -141,15 +147,22 @@ export class CopyEngine {
         const upright = await rotatedImageBlob(blob, imageNode.rotation);
         await writeImage(await TauriImage.fromBytes(await upright.arrayBuffer()));
       }
-    } else {
-      // 否则复制全部文本节点，用两个换行分割
-      const textNodes = selectedEntities.filter((it) => it instanceof TextNode) as TextNode[];
-      if (textNodes.length > 0) {
-        const text = textNodes.map((it) => it.text).join("\n\n");
-        toast.success("已将选中的文本复制到系统剪贴板");
-        await writeText(text);
-      }
+      return;
     }
+    const text = selectedEntities
+      .filter((it): it is TextNode => it instanceof TextNode)
+      .map((it) => it.text)
+      .join("\n\n");
+    await writeImageAndText(renderBoardImage(this.project, { objects: copiedStageObjects }), text);
+  }
+
+  /** 右键「复制为图片」：只往系统剪贴板放一张选中内容的图片，之后在白板里粘贴，贴上来的也是这张图 */
+  async copyAsImage() {
+    const selectedEntities = this.project.stageManager.getSelectedEntities();
+    if (selectedEntities.length === 0) return;
+    const objects = CopyEngineUtils.getAllStageObjectFromEntities(this.project, selectedEntities);
+    await writeImageAndText(renderBoardImage(this.project, { objects }), "");
+    toast.success(i18next.t("clipboard.copiedAsImage", { ns: "research" }));
   }
 
   /**
@@ -420,6 +433,28 @@ export class CopyEngine {
       });
     }
   }
+}
+
+/**
+ * 往系统剪贴板放一张图，有文字时一并放上。
+ * 先用网页的剪贴板接口，它能两样一起放；WebView 不放行（没赶上用户操作的那一下）或没有这个接口时退回原生接口，
+ * 原生接口一次只能放一样，放图片；连图片也画不出来才只放文字。
+ */
+async function writeImageAndText(image: Promise<Blob | null>, text: string) {
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        "image/png": image.then((blob) => blob ?? Promise.reject(new Error("nothingToDraw"))),
+        ...(text ? { "text/plain": new Blob([text], { type: "text/plain" }) } : {}),
+      }),
+    ]);
+    return;
+  } catch {
+    // 走下面的原生接口
+  }
+  const blob = await image;
+  if (blob) await writeImage(await TauriImage.fromBytes(await blob.arrayBuffer()));
+  else if (text) await writeText(text);
 }
 
 /**

@@ -196,9 +196,31 @@ export class Renderer {
     // debugRender();
   }
 
+  /** 只画这些对象。平时是 null，出图时临时设上（renderStageForSnapshot） */
+  private only: ReadonlySet<StageObject> | null = null;
+
   // 是否超出了视野之外
   isOverView(viewRectangle: Rectangle, entity: StageObject): boolean {
+    if (this.only && !this.only.has(entity)) return true;
     return !viewRectangle.isCollideWith(entity.collisionBox.getRectangle());
+  }
+
+  /**
+   * 把舞台内容往当前画布上画一遍：只有底色和舞台对象，没有网格、鼠标提示、调试信息这些操作时才有的东西。
+   * 导出图片、复制为图片用（core/research/BoardSnapshot.ts）。only 不为空时只画其中的对象；background 为空时底是透明的。
+   */
+  renderStageForSnapshot(only: ReadonlySet<StageObject> | null, background: Color | null) {
+    const viewRectangle = this.getCoverWorldRectangle();
+    this.project.canvas.ctx.clearRect(0, 0, this.w, this.h);
+    if (background) {
+      this.project.shapeRenderer.renderRect(this.transformWorld2View(viewRectangle), background, Color.Transparent, 0);
+    }
+    this.only = only;
+    try {
+      this.renderStageElementsWithoutReactions(viewRectangle);
+    } finally {
+      this.only = null;
+    }
   }
 
   // 渲染中心准星
