@@ -259,6 +259,10 @@ export class Section extends ConnectableEntity {
     return handles;
   }
 
+  get hasManualBounds() {
+    return !!this.manualBounds;
+  }
+
   /** 丢掉手动调的范围，回到自动贴合内容。本来就是自动贴合的返回 false */
   fitToContent(): boolean {
     if (!this.manualBounds) return false;

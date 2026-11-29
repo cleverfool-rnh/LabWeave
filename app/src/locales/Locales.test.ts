@@ -28,8 +28,11 @@ describe("application locale resources", () => {
       expect(locale.research?.rename?.[key], `${name}: research.rename.${key}`).toBeTypeOf("string");
     }
     expect(locale.keyBinds.straightenSelectedEdges.title).toBeTypeOf("string");
-    expect(locale.contextMenu.alignObjects).toBeTypeOf("string");
-    expect(locale.contextMenu.alignSelectionHint).toBeTypeOf("string");
+    // 右键菜单的名字只写在维护的三份里；zh_TWC、id 目前不维护，缺的落回默认语言
+    if (["en.yml", "zh_CN.yml", "zh_TW.yml"].includes(name)) {
+      expect(locale.contextMenu.sub.align).toBeTypeOf("string");
+      expect(locale.contextMenu.command.alignLeft).toBeTypeOf("string");
+    }
     for (const key of [
       "open",
       "reveal",

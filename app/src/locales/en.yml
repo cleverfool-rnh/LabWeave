@@ -1463,36 +1463,141 @@ globalMenu:
     test: Test Function
 
 contextMenu:
-  alignObjects: Align and distribute
-  alignSelectionHint: Select at least two cards to use these actions
-  createTextNode: Create Text Node
-  createConnectPoint: Create Connection Point
-  packToSection: Pack into Section
-  createMTUEdgeLine: Create Undirected Edge
-  createMTUEdgeConvex: Create Convex Hull
-  convertToSection: Convert to Section
-  toggleSectionCollapse: Toggle Collapse State
-  changeColor: Change Color
-  resetColor: Reset Color
-  switchMTUEdgeArrow: Switch Arrow Direction
-  mtuEdgeArrowOuter: Arrow Pointing Outward
-  mtuEdgeArrowInner: Arrow Pointing Inward
-  mtuEdgeArrowNone: Disable Arrow Display
-  switchMTUEdgeRenderType: Switch Render Type
-  convertToDirectedEdge: Convert to Directed Edge
-  editUrlNodeLink: Edit URL Node Link
+  editUrlNodeLink: Edit Link
   textAlignLeft: Align Left
-  textAlignCenter: Align Center
+  textAlignCenter: Center
   textAlignRight: Align Right
   fontSize: Font Size
   fontSizeList: Common sizes
   increaseFontSize: Increase Font Size
   decreaseFontSize: Decrease Font Size
+  textAlign: Text Alignment
   toggleBold: Bold
-  rotateClockwise90: Rotate 90° Right
-  rotateCounterClockwise90: Rotate 90° Left
+  wrapText: Wrap Text
+  rotateClockwise90: Rotate Right 90°
+  rotateCounterClockwise90: Rotate Left 90°
+  moveOutOfSection: Remove from Section
+  fitSectionToContent: Fit to Content
+  colorNone: No Fill
+  colorTransparent: Transparent Fill
+  colorMore: More Colors…
+  colorUsage: Colors on This Board…
   confirm: OK
   cancel: Cancel
+  sub:
+    border: Border
+    lineStyle: Line Style
+    arrow: Arrow
+    sourceAnchor: Start Position
+    targetAnchor: End Position
+    color: Color
+    colorAdjust: Brightness and Hue
+    penColor: Pen Color
+    align: Align
+    width: Match Width
+    layout: Auto Layout
+    connect: Connect
+    more: More
+  command:
+    cut: Cut
+    copy: Copy
+    paste: Paste
+    deleteSelectedStageObjects: Delete
+    selectAll: Select All
+    undo: Undo
+    redo: Redo
+    createTextNodeFromMouseLocation: New Text
+    createConnectPointFromMouseLocation: New Connection Point
+    changeTagBySelected: Add or Remove Tag
+    packEntityToSection: Group into Section
+    setTextNodeBorderSolid: Solid
+    setTextNodeBorderDashed: Dashed
+    setTextNodeBorderNone: None
+    folderSection: Collapse or Expand
+    toggleSectionLock: Lock or Unlock
+    setSectionBorderSolid: Solid
+    setSectionBorderDashed: Dashed
+    setSectionBorderNone: None
+    editUrlNodeLink: Edit Link…
+    refreshReferenceBlockNode: Refresh Reference Block
+    goToReferenceBlockSource: Go to Source
+    setSelectedEdgesToSolid: Solid
+    setSelectedEdgesToDashed: Dashed
+    setSelectedEdgesToDouble: Double
+    setSelectedEdgesArrowDefault: Default Arrow
+    setSelectedEdgesArrowHollowTriangle: Hollow Triangle
+    setSelectedEdgesArrowFilledTriangle: Filled Triangle
+    setSelectedEdgesArrowHollowDiamond: Hollow Diamond
+    setSelectedEdgesArrowFilledDiamond: Filled Diamond
+    setSelectedEdgeSourceConnectLocationUp: Top
+    setSelectedEdgeSourceConnectLocationDown: Bottom
+    setSelectedEdgeSourceConnectLocationLeft: Left
+    setSelectedEdgeSourceConnectLocationRight: Right
+    setSelectedEdgeSourceConnectLocationCenter: Center
+    setSelectedEdgeTargetConnectLocationUp: Top
+    setSelectedEdgeTargetConnectLocationDown: Bottom
+    setSelectedEdgeTargetConnectLocationLeft: Left
+    setSelectedEdgeTargetConnectLocationRight: Right
+    setSelectedEdgeTargetConnectLocationCenter: Center
+    straightenSelectedEdges: Straighten
+    switchEdgeToUndirectedEdge: Convert to Undirected Line
+    switchEdgeToArcEdge: Convert to Arc
+    setMTUEdgeArrowOuter: Arrows Outward
+    setMTUEdgeArrowInner: Arrows Inward
+    setMTUEdgeArrowNone: No Arrows
+    switchMTUEdgeRenderType: Switch Display Style
+    resetMTUEdgeEndpointLocations: Reset Endpoints
+    switchUndirectedEdgeToEdge: Convert to Directed Line
+    alignLeft: Align Left
+    alignCenterVertical: Align Center
+    alignRight: Align Right
+    alignTop: Align Top
+    alignCenterHorizontal: Align Middle
+    alignBottom: Align Bottom
+    alignHorizontalSpaceBetween: Distribute Horizontally
+    alignVerticalSpaceBetween: Distribute Vertically
+    alignLeftToRightNoSpace: Pack Horizontally
+    alignTopToBottomNoSpace: Pack Vertically
+    layoutToSquare: Arrange in Grid
+    layoutToTightSquare: Arrange Compactly
+    layoutToTightSquareDeep: Arrange Compactly, Nested
+    adjustSelectedTextNodeWidthMin: Narrowest
+    adjustSelectedTextNodeWidthAverage: Average
+    adjustSelectedTextNodeWidthMax: Widest
+    treeGraphAdjust: Tree Layout
+    treeReverseX: Flip Horizontally
+    treeReverseY: Flip Vertically
+    dagGraphAdjust: Layered Layout
+    connectTopToBottom: Connect Top to Bottom
+    connectLeftToRight: Connect Left to Right
+    connectAllSelectedEntities: Connect All to Each Other
+    createUndirectedEdgeFromEntities: Create Undirected Line
+    createMTUEdgeConvex: Create Enclosing Outline
+    graftNodeToTree: Insert into Line
+    removeNodeFromTree: Remove from Line
+    increaseBrightness: Increase Brightness
+    decreaseBrightness: Decrease Brightness
+    changeColorHueUp: Increase Hue
+    changeColorHueDown: Decrease Hue
+    changeColorHueMajorUp: Increase Hue More
+    changeColorHueMajorDown: Decrease Hue More
+    mergeTextNodes: Merge into One Node
+    splitTextNodes: Split into Several Nodes
+    swapTextAndDetails: Swap Text and Details
+    removeFirstCharFromSelectedTextNodes: Delete First Character
+    removeLastCharFromSelectedTextNodes: Delete Last Character
+    toggleCheckmarkOnTextNodes: Mark as Done
+    createTwinTextNode: Create Twin Node
+    openTextNodeByContentExternal: Open as Link or Path
+    textNodeToSection: Convert to Section
+    textNodeTreeToSection: Tree to Nested Sections
+    textNodeTreeToSectionNoDeep: Tree to One-Level Sections
+    changeTextNodeToReferenceBlock: Convert to Reference Block
+    setSelectedImageAsBackground: Set as Background
+    unsetSelectedImageAsBackground: Remove from Background
+    compressImage: Compress Image
+    swapSelectedImageRedBlueChannels: Swap Red and Blue Channels
+    saveSelectedImagesToProjectDirectory: Save to Board Folder
 
 appMenu:
   file:
@@ -3597,8 +3702,8 @@ research:
     thumbnailFailed: "Could not make a thumbnail: {{error}}"
     targetClosed: "The board was closed before the cards were ready, so {{count}} card(s) were not placed. Please drop the files again"
     caption:
-      menu: Add image caption…
-      editMenu: Edit image caption…
+      menu: Add Image Caption
+      editMenu: Edit Image Caption
       title: Image caption
   drop:
     title: Place on the board
@@ -3734,7 +3839,7 @@ research:
   activityLog:
     failed: "The activity record could not be written and will be retried: {{error}}"
     mark:
-      menu: Mark as…
+      menu: Mark As
       progress: Progress
       problem: Problem
       idea: Idea
@@ -3990,7 +4095,7 @@ research:
     tabs:
       settings: Settings
       keybinds: Shortcuts
-      menus: Menus
+      menus: Pie Menu
       about: About
     close: Close (Esc)
     searchPlaceholder: Search settings
@@ -4096,9 +4201,6 @@ research:
       login: Sign in in Terminal
       choosePath: Choose location…
       clearPath: Find automatically
-    menus:
-      contextMenu: Right-click menu
-      pieMenu: Pie menu
     resetToDefault: Reset to default
     showKey: Show key
     hideKey: Hide key

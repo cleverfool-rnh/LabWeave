@@ -163,3 +163,15 @@ export function formatKeyBindSequenceToString(
     })
     .join(sequenceSeparator);
 }
+
+/**
+ * 菜单项右边显示的快捷键，照系统习惯写：Mac 上 `⌘X`、`⇧⌘Z`，别处 `Ctrl+X`。
+ * 要连按几下的键（`t t t`）不是一次按得出来的，菜单里不显示，返回 undefined。
+ */
+export function formatMenuShortcut(emacsKey: string): string | undefined {
+  const sequence = formatKeyBindSequence(emacsKey);
+  if (sequence.length !== 1 || !sequence[0].key) return undefined;
+  const { modifiers, key } = sequence[0];
+  const shown = /^[a-z]/.test(key) ? key[0].toUpperCase() + key.slice(1) : key;
+  return isMac ? [...modifiers, shown].join("") : [...modifiers, shown].join("+");
+}

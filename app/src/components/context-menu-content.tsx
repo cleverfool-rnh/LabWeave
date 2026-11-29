@@ -1,9 +1,7 @@
 import {
-  ContextMenuCheckboxItem,
   ContextMenuContent,
-  ContextMenuGroup,
   ContextMenuItem,
-  ContextMenuLabel,
+  ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuSub,
   ContextMenuSubContent,
@@ -11,36 +9,72 @@ import {
 } from "@/components/ui/context-menu";
 import { Project } from "@/core/Project";
 import { ACTIVITY_MARKS, noteCardMarks } from "@/core/research/ActivityLog";
+import { BOARD_MENU } from "@/core/research/BoardContextMenu";
 import { refreshFileCard, resolveFileCardPath } from "@/core/research/FileCardFactory";
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
-import { open } from "@tauri-apps/plugin-shell";
-import { toast } from "sonner";
-import { researchContextMenu, RESEARCH_CONTEXT_ACTIONS } from "@/core/research/ResearchContextMenu";
+import { moveSelectedOutOfSection, selectedEntitiesInSection } from "@/core/research/SectionMembership";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { allKeyBinds } from "@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister";
-import { ColorManager } from "@/core/service/feedbackService/ColorManager";
 import { TextNodeSmartTools } from "@/core/service/dataManageService/textNodeSmartTools";
+import { ColorManager } from "@/core/service/feedbackService/ColorManager";
 import { Settings } from "@/core/service/Settings";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode, rotateSelectedImageNodes } from "@/core/stage/stageObject/entity/ImageNode";
+import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode, type TextNodeAlign } from "@/core/stage/stageObject/entity/TextNode";
 import { activeResourceTabAtom } from "@/state";
-import { cn } from "@/utils/cn";
 import ColorPaletteWindow from "@/sub/ColorPaletteWindow";
 import ColorWindow from "@/sub/ColorWindow";
+import { cn } from "@/utils/cn";
+import { formatMenuShortcut } from "@/utils/keyDisplay";
 import { Color } from "@graphif/data-structures";
+import { open } from "@tauri-apps/plugin-shell";
 import { useAtom } from "jotai";
-import type { LucideProps } from "lucide-react";
-import * as LucideIcons from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import {
+  AArrowDown,
+  AArrowUp,
+  ALargeSmall,
+  AlignCenter,
+  AlignCenterHorizontal,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Captions,
+  Check,
+  ChevronDown,
+  CircleDot,
+  Ellipsis,
+  ExternalLink,
+  Flag,
+  Minimize2,
+  Minus,
+  MoveHorizontal,
+  MoveRight,
+  Network,
+  Palette,
+  PenLine,
+  Pipette,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Slash,
+  Spline,
+  SquareDashed,
+  SunMedium,
+  Target,
+  Ungroup,
+  WrapText,
+} from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import KeyTooltip from "./key-tooltip";
 import { Button } from "./ui/button";
 
 // 简化色盘：红绿各有低饱和度行 + 高饱和度行，其余色系各4个 + 黑白灰
 // 排列：grid-cols-4，每行4个色块
-const SIMPLE_PALETTE: (Color | null)[] = [
+const SIMPLE_PALETTE: Color[] = [
   // 红（低饱和度，亮→暗）
   new Color(235, 205, 205),
   new Color(200, 145, 145),
@@ -95,15 +129,39 @@ const SIMPLE_PALETTE: (Color | null)[] = [
 
 const Content = ContextMenuContent;
 const Item = ContextMenuItem;
-const CheckboxItem = ContextMenuCheckboxItem;
-const Group = ContextMenuGroup;
+const Separator = ContextMenuSeparator;
 const Sub = ContextMenuSub;
 const SubTrigger = ContextMenuSubTrigger;
 const SubContent = ContextMenuSubContent;
 
+/** 一段一段的菜单项拼起来，段和段之间放分隔线；一项都没有的段连分隔线一起略掉 */
+function separated(groups: ReactNode[][]): ReactNode[] {
+  return groups
+    .map((group) => group.filter((item) => item !== null && item !== undefined && item !== false))
+    .filter((group) => group.length > 0)
+    .flatMap((group, index) => (index === 0 ? group : [<Separator key={`separator-${index}`} />, ...group]));
+}
+
+/**
+ * 菜单里不是菜单项的一行：左边图标和名字跟普通菜单项对齐，右边放控件。
+ * 点里面的控件不关菜单，可以看着白板连着调；菜单会把字母键当成「跳到某一项」、方向键当成换项，这一行里的键盘输入不往上传。
+ */
+function ToolRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+  return (
+    <div
+      className="flex items-center gap-2 px-2 py-1 [&>svg]:size-4 [&>svg]:shrink-0"
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {icon}
+      <span className="flex-1 text-sm">{label}</span>
+      {children}
+    </div>
+  );
+}
+
 /**
  * 字号这一行（照 Word）：一个显示当前字号的框，能直接填数字，点箭头展开常用字号；旁边两个按钮一档一档调。
- * 它不是菜单项，点了不关菜单，可以看着白板连着调。选中的几个节点字号不一样时框里留空。
+ * 选中的几个节点字号不一样时框里留空。
  */
 function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }) {
   const { t } = useTranslation("contextMenu");
@@ -126,12 +184,8 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
     } else setDraft(undefined);
   };
   return (
-    // 菜单会把字母、数字键当成「跳到某一项」，方向键当成换项；这一行里的键盘输入不往上传
-    <div className="px-2 py-1" onKeyDown={(event) => event.stopPropagation()}>
-      {/* 左边留的空和图标、文字的位置，同上下几项带勾的菜单项对齐 */}
-      <div className="flex items-center gap-2 pl-6 [&>svg]:size-4 [&>svg]:shrink-0">
-        <LucideIcons.ALargeSmall />
-        <span className="flex-1 text-sm">{t("fontSize")}</span>
+    <>
+      <ToolRow icon={<ALargeSmall />} label={t("fontSize")}>
         <div className="border-input focus-within:border-ring flex h-7 items-center rounded-md border">
           <input
             aria-label={t("fontSize")}
@@ -155,7 +209,7 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
             className="text-muted-foreground hover:text-foreground flex h-full cursor-pointer items-center px-1"
             onClick={() => setListOpen((open) => !open)}
           >
-            <LucideIcons.ChevronDown className={cn("size-3.5 transition-transform", listOpen && "rotate-180")} />
+            <ChevronDown className={cn("size-3.5 transition-transform", listOpen && "rotate-180")} />
           </button>
         </div>
         <KeyTooltip keyId="increaseFontSize">
@@ -166,7 +220,7 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
             aria-label={t("increaseFontSize")}
             onClick={() => apply(() => TextNodeSmartTools.stepSelectedTextNodesFontSize(project, "increase"))}
           >
-            <LucideIcons.AArrowUp />
+            <AArrowUp />
           </Button>
         </KeyTooltip>
         <KeyTooltip keyId="decreaseFontSize">
@@ -177,12 +231,12 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
             aria-label={t("decreaseFontSize")}
             onClick={() => apply(() => TextNodeSmartTools.stepSelectedTextNodesFontSize(project, "decrease"))}
           >
-            <LucideIcons.AArrowDown />
+            <AArrowDown />
           </Button>
         </KeyTooltip>
-      </div>
+      </ToolRow>
       {listOpen && (
-        <div className="mt-1 grid grid-cols-6 gap-0.5">
+        <div className="grid grid-cols-6 gap-0.5 px-2 pb-1" onKeyDown={(event) => event.stopPropagation()}>
           {TextNode.FONT_SIZES.map((size) => (
             <button
               key={size}
@@ -199,24 +253,59 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
           ))}
         </div>
       )}
-    </div>
+    </>
+  );
+}
+
+const TEXT_ALIGNS = [
+  { align: "left", icon: AlignLeft, label: "textAlignLeft" },
+  { align: "center", icon: AlignCenter, label: "textAlignCenter" },
+  { align: "right", icon: AlignRight, label: "textAlignRight" },
+] as const;
+
+/** 文本对齐这一行：左、中、右三个按钮，当前的那个按下去。选中的几个节点对齐方式不一样时都不按下 */
+function TextAlignRow({ project, nodes }: { project: Project; nodes: TextNode[] }) {
+  const { t } = useTranslation("contextMenu");
+  const [, redraw] = useState(0);
+  const shared: TextNodeAlign | undefined = nodes.every((node) => node.textAlign === nodes[0].textAlign)
+    ? nodes[0].textAlign
+    : undefined;
+  return (
+    <ToolRow icon={<AlignLeft />} label={t("textAlign")}>
+      <div className="flex gap-0.5">
+        {TEXT_ALIGNS.map(({ align, icon: Icon, label }) => (
+          <Button
+            key={align}
+            variant={shared === align ? "secondary" : "ghost"}
+            size="icon"
+            className="size-7"
+            aria-label={t(label)}
+            title={t(label)}
+            aria-pressed={shared === align}
+            onClick={() => {
+              project.controller.resetCountdownTimer();
+              TextNodeSmartTools.setSelectedTextNodesAlign(project, align);
+              redraw((count) => count + 1);
+            }}
+          >
+            <Icon />
+          </Button>
+        ))}
+      </div>
+    </ToolRow>
   );
 }
 
 /**
- * 右键菜单
- * @returns
+ * 白板的右键菜单。只有这一份，顺序固定：先是剪切复制粘贴，再是选中的东西自己的项（文字、图片、分组框、连线各一段），
+ * 然后标记和颜色、排版、分组、更多。空白处右键是另一份短的。哪些命令在哪一段见 core/research/BoardContextMenu.ts。
  */
 export default function MyContextMenuContent() {
   const [tab] = useAtom(activeResourceTabAtom);
   const p = tab instanceof Project ? tab : undefined;
   const { t } = useTranslation("contextMenu");
-  const { t: tKeyBind } = useTranslation("keyBinds");
   const { t: tResearch } = useTranslation("research");
-  const [config] = Settings.use("contextMenuConfig");
-  const menuConfig = researchContextMenu(config);
 
-  // 加载用户自定义颜色
   const [userColorList, setUserColorList] = useState<Color[]>([]);
   useEffect(() => {
     ColorManager.getUserEntityFillColors().then(setUserColorList);
@@ -228,447 +317,334 @@ export default function MyContextMenuContent() {
 
   if (!p) return <></>;
 
-  type ContextMenuConfigItem = (typeof Settings)["contextMenuConfig"][number];
-
-  const getIcon = (itemId?: string, iconName?: string) => {
-    if (iconName) {
-      const IconComp = (LucideIcons as unknown as Record<string, ComponentType<LucideProps>>)[iconName];
-      if (IconComp) return <IconComp />;
-    }
-    if (itemId) {
-      const kb = allKeyBinds.find((k) => k.id === itemId);
-      if (kb?.icon) {
-        const IconComp = kb.icon;
-        return <IconComp />;
-      }
-    }
-    return null;
-  };
-
-  const getItemTitle = (itemId: string, label?: string) =>
-    itemId === "research-common-align"
-      ? t("alignObjects")
-      : label || tKeyBind(`${itemId}.title`, { defaultValue: t(itemId, { defaultValue: itemId }) });
-
-  const checkVisible = (itemId: string) => {
-    const kb = allKeyBinds.find((k) => k.id === itemId);
-    if (kb && kb.when(p) === false) return false;
-    return true;
-  };
-
-  const isConfigVisible = (it: ContextMenuConfigItem): boolean => {
-    if (RESEARCH_CONTEXT_ACTIONS.has(it.id)) return true;
-    if (it.visible === false) return false;
-    if (it.type === "separator") return true;
-    if (it.type === "setColorForSelected") {
-      return p.stageManager.getSelectedStageObjects().some((obj) => "color" in obj);
-    }
-    if (it.type === "group" || it.type === "sub") {
-      return (it.children || []).some(isConfigVisible);
-    }
-    return checkVisible(it.id);
-  };
-
-  const renderButtonGroupChild = (it: ContextMenuConfigItem, isGrid: boolean = false) => {
-    if (!isConfigVisible(it)) return null;
-    if (it.type === "separator") return <div key={it.id} />;
-
-    const uiKb = KeyBindsUI.getUIKeyBind(it.id);
-    const keyBind = uiKb ?? allKeyBinds.find((k) => k.id === it.id);
-
-    return (
-      <KeyTooltip key={`tooltip-${it.id}`} keyId={it.id}>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={isGrid ? "size-6" : ""}
-          onClick={() => {
-            keyBind?.onPress?.(p);
-            if ((keyBind?.isContinuous || keyBind?.onRelease) && keyBind?.onRelease) {
-              setTimeout(() => {
-                keyBind.onRelease?.(p);
-              }, 100);
-            }
-          }}
-        >
-          {getIcon(it.id, it.icon)}
-        </Button>
-      </KeyTooltip>
-    );
-  };
-
-  const renderGridGroupContent = (groupConfig: ContextMenuConfigItem) => (
-    <div
-      key={groupConfig.id}
-      className="grid gap-0"
-      style={{
-        gridTemplateColumns: `repeat(${groupConfig.cols || 3}, 1fr)`,
-      }}
-    >
-      {groupConfig.children?.map((it: any) => renderButtonGroupChild(it, true))}
-    </div>
-  );
-
-  const renderSetColorForSelected = (itemConfig: ContextMenuConfigItem) => {
-    const hasColorableSelectedObject = p.stageManager.getSelectedStageObjects().some((it) => "color" in it);
-    if (!hasColorableSelectedObject) return null;
-
-    return (
-      <Sub key={itemConfig.id}>
-        <SubTrigger>
-          {getIcon(itemConfig.id, itemConfig.icon)}
-          {getItemTitle(itemConfig.id, itemConfig.label)}
-        </SubTrigger>
-        <SubContent>
-          <Item onClick={() => p.stageObjectColorManager.setSelectedStageObjectColor(Color.Transparent)}>
-            {getIcon("resetSelectedStageObjectColor", "Slash")}
-            {t("resetColor")}
-          </Item>
-
-          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
-            {SIMPLE_PALETTE.map((color, index) =>
-              color ? (
-                <div
-                  key={index}
-                  className="hover:outline-accent-foreground size-4 -outline-offset-2 hover:outline-2"
-                  style={{ backgroundColor: color.toString() }}
-                  onMouseEnter={() => {
-                    if (!Settings.colorPanelMouseEnterPreview) return;
-                    p.controller.resetCountdownTimer();
-                    p.stageObjectColorManager.setSelectedStageObjectColor(color, true);
-                  }}
-                  onClick={() => {
-                    p.controller.resetCountdownTimer();
-                    p.stageObjectColorManager.setSelectedStageObjectColor(color, false);
-                  }}
-                />
-              ) : (
-                <div key={index} className="size-4" />
-              ),
-            )}
-          </Item>
-          <Item onClick={() => p.stageObjectColorManager.setSelectedStageObjectColor(new Color(11, 45, 14, 0))}>
-            改为强制特殊透明色
-          </Item>
-          <Item onClick={() => ColorWindow.open()}>打开调色板</Item>
-          <Item onClick={() => ColorPaletteWindow.open()}>打开舞台颜色分布表</Item>
-        </SubContent>
-      </Sub>
-    );
-  };
-
-  const renderSetPenStrokeColor = (itemConfig: ContextMenuConfigItem) => {
-    return (
-      <Sub key={itemConfig.id}>
-        <SubTrigger>
-          {getIcon(itemConfig.id, itemConfig.icon)}
-          {getItemTitle(itemConfig.id, itemConfig.label)}
-        </SubTrigger>
-        <SubContent>
-          <Item onClick={() => (Settings.autoFillPenStrokeColor = Color.Transparent.toArray())}>
-            {getIcon("resetPenStrokeColor", "Slash")}
-            {t("resetColor")}
-          </Item>
-          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
-            {SIMPLE_PALETTE.map((color, index) =>
-              color ? (
-                <div
-                  key={index}
-                  className="hover:outline-accent-foreground size-4 -outline-offset-2 hover:outline-2"
-                  style={{ backgroundColor: color.toString() }}
-                  onMouseEnter={() => {
-                    if (!Settings.colorPanelMouseEnterPreview) return;
-                    p.controller.resetCountdownTimer();
-                    Settings.autoFillPenStrokeColor = color.toArray();
-                  }}
-                  onClick={() => {
-                    p.controller.resetCountdownTimer();
-                    Settings.autoFillPenStrokeColor = color.toArray();
-                  }}
-                />
-              ) : (
-                <div key={index} className="size-4" />
-              ),
-            )}
-          </Item>
-          <Item onClick={() => ColorWindow.open()}>打开调色板</Item>
-        </SubContent>
-      </Sub>
-    );
-  };
-
-  const renderItem = (itemConfig: ContextMenuConfigItem): ReactNode => {
-    if (!isConfigVisible(itemConfig)) return null;
-
-    if (itemConfig.type === "separator") {
-      return <div key={itemConfig.id} className="bg-border my-1 h-px" />;
-    }
-
-    if (itemConfig.type === "group" && itemConfig.layout === "row") {
-      return (
-        <Item key={itemConfig.id} className="gap-0 bg-transparent! p-0">
-          {itemConfig.children?.map((it: any) => renderButtonGroupChild(it))}
-        </Item>
-      );
-    }
-
-    if (itemConfig.type === "group" && itemConfig.layout === "grid") {
-      return (
-        <Item key={itemConfig.id} className="gap-0 bg-transparent! p-0">
-          {renderGridGroupContent(itemConfig)}
-        </Item>
-      );
-    }
-
-    if (itemConfig.type === "setColorForSelected") {
-      return renderSetColorForSelected(itemConfig);
-    }
-
-    if (itemConfig.type === "setPenStrokeColor") {
-      return renderSetPenStrokeColor(itemConfig);
-    }
-
-    if (itemConfig.type === "sub") {
-      return (
-        <Sub key={itemConfig.id}>
-          <SubTrigger>
-            {getIcon(itemConfig.id, itemConfig.icon)}
-            {getItemTitle(itemConfig.id, itemConfig.label)}
-          </SubTrigger>
-          <SubContent>
-            {itemConfig.id === "research-common-align" && p.stageManager.getSelectedEntities().length < 2 && (
-              <ContextMenuLabel>{t("alignSelectionHint")}</ContextMenuLabel>
-            )}
-            {renderItems(itemConfig.children || [])}
-          </SubContent>
-        </Sub>
-      );
-    }
-
-    // Standard item
-    const enabled = checkVisible(itemConfig.id);
-    if (!enabled && !RESEARCH_CONTEXT_ACTIONS.has(itemConfig.id)) return null;
-    const uiKb = KeyBindsUI.getUIKeyBind(itemConfig.id);
-    const keyBind = uiKb ?? allKeyBinds.find((k) => k.id === itemConfig.id);
-    const action = keyBind?.onPress;
-    const release = keyBind?.onRelease;
-    const isContinuous = keyBind?.isContinuous;
-    const shortcut = uiKb?.key;
-
-    const handleClick = () => {
-      action?.(p);
-      if ((isContinuous || release) && release) {
-        setTimeout(() => {
-          release?.(p);
-        }, 100);
-      }
-    };
-
+  /** 一条快捷键命令做成的菜单项。它自己的出现条件不成立时不显示；always 的（剪切复制粘贴这类）改成置灰 */
+  const command = (id: string, options: { always?: boolean; destructive?: boolean } = {}): ReactNode => {
+    const definition = allKeyBinds.find((keyBind) => keyBind.id === id);
+    const bound = KeyBindsUI.getUIKeyBind(id);
+    const keyBind = bound ?? definition;
+    if (!keyBind) return null;
+    const enabled = definition?.when(p) !== false;
+    if (!enabled && !options.always) return null;
+    const Icon = definition?.icon;
+    const shortcut = bound ? formatMenuShortcut(bound.key) : undefined;
     return (
       <Item
-        key={itemConfig.id}
-        onSelect={handleClick}
-        disabled={!action || !enabled}
-        variant={itemConfig.id === "deleteSelectedStageObjects" ? "destructive" : "default"}
+        key={id}
+        disabled={!enabled}
+        variant={options.destructive ? "destructive" : "default"}
+        onSelect={() => {
+          keyBind.onPress(p);
+          if (keyBind.onRelease) setTimeout(() => keyBind.onRelease?.(p), 100);
+        }}
       >
-        {getIcon(itemConfig.id, itemConfig.icon)}
-        {getItemTitle(itemConfig.id, itemConfig.label)}
+        {Icon && <Icon />}
+        {t(`command.${id}`)}
         {shortcut && <ContextMenuShortcut>{shortcut}</ContextMenuShortcut>}
       </Item>
     );
   };
+  const commands = (ids: readonly string[]) => ids.map((id) => command(id));
 
-  const renderItems = (items: ContextMenuConfigItem[]) => {
-    const rendered: ReactNode[] = [];
-
-    const renderUserColorBar = () => {
-      const hasColorableSelectedObject = p.stageManager.getSelectedStageObjects().some((it) => "color" in it);
-      if (!hasColorableSelectedObject || userColorList.length === 0) return;
-
-      rendered.push(
-        <Item key="user-color-bar" className="bg-transparent! p-0">
-          <div
-            className="flex w-54 flex-row gap-0 overflow-x-hidden whitespace-nowrap"
-            onWheelCapture={(e) => {
-              e.stopPropagation();
-              e.currentTarget.scrollLeft += e.deltaY;
-            }}
-          >
-            {userColorList.map((color) => (
-              <div
-                key={color.toString()}
-                className="hover:outline-accent-foreground size-3 shrink-0 -outline-offset-1 hover:outline-2"
-                style={{ backgroundColor: `rgba(${color.r},${color.g},${color.b},${color.a})` }}
-                onMouseEnter={() => {
-                  if (!Settings.colorPanelMouseEnterPreview) return;
-                  p.controller.resetCountdownTimer();
-                  p.stageObjectColorManager.setSelectedStageObjectColor(color, true);
-                }}
-                onClick={() => {
-                  p.controller.resetCountdownTimer();
-                  p.stageObjectColorManager.setSelectedStageObjectColor(color, false);
-                }}
-              />
-            ))}
-          </div>
-        </Item>,
-      );
-    };
-
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (!isConfigVisible(item)) continue;
-
-      if (item.type === "group" && item.layout === "grid") {
-        const gridGroups = [item];
-        while (
-          index + 1 < items.length &&
-          isConfigVisible(items[index + 1]) &&
-          items[index + 1].type === "group" &&
-          items[index + 1].layout === "grid"
-        ) {
-          gridGroups.push(items[index + 1]);
-          index++;
-        }
-
-        rendered.push(
-          <Item key={gridGroups.map((group) => group.id).join("-")} className="gap-0 bg-transparent! p-0">
-            {gridGroups.map((group) => renderGridGroupContent(group))}
-          </Item>,
-        );
-        continue;
-      }
-
-      if (item.type === "setColorForSelected") {
-        renderUserColorBar();
-      }
-      rendered.push(renderItem(item));
-    }
-
-    return rendered;
+  /** 子菜单；里面一项都不出现时整个不显示 */
+  const submenu = (id: string, label: string, icon: ReactNode, ...groups: ReactNode[][]): ReactNode => {
+    const content = separated(groups);
+    if (content.length === 0) return null;
+    return (
+      <Sub key={id}>
+        <SubTrigger>
+          {icon}
+          {t(`sub.${label}`)}
+        </SubTrigger>
+        <SubContent>{content}</SubContent>
+      </Sub>
+    );
   };
 
-  // 只选中一张图片卡片时，最上面多一项「图片标题…」：图片卡片不显示文件名，想要标题就在这里填
+  /** 开关项：图标照旧在左边，开着时右边打勾（不用带缩进的勾选项，免得这一段比别的段缩进一格） */
+  const toggle = (id: string, icon: ReactNode, label: string, checked: boolean, onSelect: () => void): ReactNode => (
+    <Item key={id} role="menuitemcheckbox" aria-checked={checked} onSelect={onSelect}>
+      {icon}
+      {label}
+      {checked && <Check className="ml-auto" />}
+    </Item>
+  );
+
+  const swatches = (colors: Color[], pick: (color: Color, preview: boolean) => void, className: string) =>
+    colors.map((color) => (
+      <div
+        key={color.toString()}
+        className={cn("hover:outline-accent-foreground shrink-0 hover:outline-2", className)}
+        style={{ backgroundColor: color.toString() }}
+        onMouseEnter={() => {
+          if (!Settings.colorPanelMouseEnterPreview) return;
+          p.controller.resetCountdownTimer();
+          pick(color, true);
+        }}
+        onClick={() => {
+          p.controller.resetCountdownTimer();
+          pick(color, false);
+        }}
+      />
+    ));
+
+  const colorMenu = (): ReactNode => {
+    if (!p.stageManager.getSelectedStageObjects().some((it) => "color" in it)) return null;
+    const pick = (color: Color, preview: boolean) =>
+      p.stageObjectColorManager.setSelectedStageObjectColor(color, preview);
+    return (
+      <Sub key="color">
+        <SubTrigger>
+          <Palette />
+          {t("sub.color")}
+        </SubTrigger>
+        <SubContent>
+          <Item onClick={() => pick(Color.Transparent, false)}>
+            <Slash />
+            {t("colorNone")}
+          </Item>
+          {userColorList.length > 0 && (
+            <Item className="bg-transparent! p-0">
+              <div
+                className="flex w-54 flex-row gap-0 overflow-x-hidden whitespace-nowrap"
+                onWheelCapture={(event) => {
+                  event.stopPropagation();
+                  event.currentTarget.scrollLeft += event.deltaY;
+                }}
+              >
+                {swatches(userColorList, pick, "size-3 -outline-offset-1")}
+              </div>
+            </Item>
+          )}
+          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
+            {swatches(SIMPLE_PALETTE, pick, "size-4 -outline-offset-2")}
+          </Item>
+          <Item onClick={() => pick(new Color(11, 45, 14, 0), false)}>
+            <SquareDashed />
+            {t("colorTransparent")}
+          </Item>
+          <Separator />
+          <Item onClick={() => ColorWindow.open()}>
+            <Pipette />
+            {t("colorMore")}
+          </Item>
+          <Item onClick={() => ColorPaletteWindow.open()}>
+            <Palette />
+            {t("colorUsage")}
+          </Item>
+          {submenu("colorAdjust", "colorAdjust", <SunMedium />, commands(BOARD_MENU.colorAdjust))}
+        </SubContent>
+      </Sub>
+    );
+  };
+
+  const penColorMenu = (): ReactNode => {
+    const pick = (color: Color) => (Settings.autoFillPenStrokeColor = color.toArray());
+    return (
+      <Sub key="penColor">
+        <SubTrigger>
+          <PenLine />
+          {t("sub.penColor")}
+        </SubTrigger>
+        <SubContent>
+          <Item onClick={() => pick(Color.Transparent)}>
+            <Slash />
+            {t("colorNone")}
+          </Item>
+          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
+            {swatches(SIMPLE_PALETTE, pick, "size-4 -outline-offset-2")}
+          </Item>
+          <Separator />
+          <Item onClick={() => ColorWindow.open()}>
+            <Pipette />
+            {t("colorMore")}
+          </Item>
+        </SubContent>
+      </Sub>
+    );
+  };
+
+  if (p.stageManager.getSelectedStageObjects().length === 0) {
+    return (
+      <Content>
+        {separated([
+          [command("paste", { always: true }), command("selectAll")],
+          commands(BOARD_MENU.create),
+          BOARD_MENU.history.map((id) => command(id, { always: true })),
+          [Settings.mouseLeftMode === "draw" && penColorMenu()],
+        ])}
+      </Content>
+    );
+  }
+
   const selected = p.stageManager.getSelectedEntities();
   const textNodes = selected.filter((entity): entity is TextNode => entity instanceof TextNode);
-  const sharedTextAlign: TextNodeAlign | undefined =
-    textNodes.length > 0 && textNodes.every((node) => node.textAlign === textNodes[0].textAlign)
-      ? textNodes[0].textAlign
-      : undefined;
-  const allBold = textNodes.length > 0 && textNodes.every((node) => node.isBold());
   const imageNodes = selected.filter((entity): entity is ImageNode => entity instanceof ImageNode);
-  const canRotateImages = imageNodes.some((node) => node.canRotate());
+  const manualSections = selected.filter(
+    (entity): entity is Section => entity instanceof Section && entity.hasManualBounds,
+  );
   const fileCard = selected.length === 1 && selected[0] instanceof FileCardNode ? selected[0] : undefined;
-  // PDF 里框下来的图也算图片卡片，可以改标题
+  // PDF 里框下来的图也算图片卡片，可以写说明
   const imageCard =
     fileCard && (fileCard.fileKind === "image" || (fileCard.pdfPage > 0 && fileCard.attachmentId))
       ? fileCard
       : undefined;
+  const allBold = textNodes.every((node) => node.isBold());
+  const allWrap = textNodes.every((node) => node.sizeAdjust === "manual");
+  const canRotateImages = imageNodes.some((node) => node.canRotate());
 
   return (
     <Content>
-      {fileCard && (
-        <Item onClick={() => void open(resolveFileCardPath(p, fileCard)).catch((error) => toast.error(String(error)))}>
-          <LucideIcons.ExternalLink />
-          {tResearch("document.openSystem")}
-        </Item>
-      )}
-      {fileCard?.fileKind === "pdf" && !fileCard.pdfPage && (
-        <Item onClick={() => void refreshFileCard(p, fileCard)}>
-          <LucideIcons.RefreshCw />
-          {tResearch("card.refresh")}
-        </Item>
-      )}
-      {imageCard && (
-        <>
-          {/* 等菜单收起、焦点还回去以后再开输入框，不然输入框刚出来就失去焦点，等于没开 */}
-          <Item onClick={() => setTimeout(() => void editImageCardCaption(p, imageCard), 120)}>
-            <LucideIcons.Captions />
-            {tResearch(imageCard.caption ? "card.caption.editMenu" : "card.caption.menu")}
-          </Item>
-          <div className="bg-border my-1 h-px" />
-        </>
-      )}
-      {/* 给选中的卡片记一笔：做阶段小结时，标过的会优先写进去。只记在活动记录里，卡片本身不变 */}
-      {selected.length > 0 && (
-        <>
-          <Sub>
-            <SubTrigger>
-              <LucideIcons.Flag />
-              {tResearch("activityLog.mark.menu")}
-            </SubTrigger>
-            <SubContent>
-              {ACTIVITY_MARKS.map((mark) => (
-                <Item
-                  key={mark}
-                  onClick={() => {
-                    if (noteCardMarks(p, selected, mark)) {
-                      toast.success(
-                        tResearch("activityLog.mark.done", {
-                          mark: tResearch(`activityLog.mark.${mark}`),
-                          count: selected.length,
-                        }),
-                      );
-                    } else toast.warning(tResearch("activityLog.mark.outside"));
-                  }}
-                >
-                  {tResearch(`activityLog.mark.${mark}`)}
-                </Item>
-              ))}
-            </SubContent>
-          </Sub>
-          <div className="bg-border my-1 h-px" />
-        </>
-      )}
-      {textNodes.length > 0 && (
-        <>
-          <Group>
-            <CheckboxItem
-              checked={sharedTextAlign === "left"}
-              onSelect={() => TextNodeSmartTools.setSelectedTextNodesAlign(p, "left")}
+      {separated([
+        [
+          command("cut", { always: true }),
+          command("copy", { always: true }),
+          command("paste", { always: true }),
+          command("deleteSelectedStageObjects", { always: true, destructive: true }),
+        ],
+        [
+          fileCard && (
+            <Item
+              key="openSystem"
+              onClick={() => void open(resolveFileCardPath(p, fileCard)).catch((error) => toast.error(String(error)))}
             >
-              <LucideIcons.AlignLeft />
-              {t("textAlignLeft")}
-            </CheckboxItem>
-            <CheckboxItem
-              checked={sharedTextAlign === "center"}
-              onSelect={() => TextNodeSmartTools.setSelectedTextNodesAlign(p, "center")}
-            >
-              <LucideIcons.AlignCenter />
-              {t("textAlignCenter")}
-            </CheckboxItem>
-            <CheckboxItem
-              checked={sharedTextAlign === "right"}
-              onSelect={() => TextNodeSmartTools.setSelectedTextNodesAlign(p, "right")}
-            >
-              <LucideIcons.AlignRight />
-              {t("textAlignRight")}
-            </CheckboxItem>
-            <FontSizeRow project={p} nodes={textNodes} />
-            <CheckboxItem checked={allBold} onSelect={() => TextNodeSmartTools.toggleSelectedTextNodesBold(p)}>
-              <LucideIcons.Bold />
-              {t("toggleBold")}
-            </CheckboxItem>
-          </Group>
-          <div className="bg-border my-1 h-px" />
-        </>
-      )}
-      {imageNodes.length > 0 && (
-        <>
-          <Group>
-            <Item disabled={!canRotateImages} onSelect={() => rotateSelectedImageNodes(p, "cw")}>
-              <LucideIcons.RotateCw />
-              {t("rotateClockwise90")}
+              <ExternalLink />
+              {tResearch("document.openSystem")}
             </Item>
-            <Item disabled={!canRotateImages} onSelect={() => rotateSelectedImageNodes(p, "ccw")}>
-              <LucideIcons.RotateCcw />
-              {t("rotateCounterClockwise90")}
+          ),
+          fileCard?.fileKind === "pdf" && !fileCard.pdfPage && (
+            <Item key="refreshCard" onClick={() => void refreshFileCard(p, fileCard)}>
+              <RefreshCw />
+              {tResearch("card.refresh")}
             </Item>
-          </Group>
-          <div className="bg-border my-1 h-px" />
-        </>
-      )}
-      {renderItems(menuConfig)}
+          ),
+          imageCard && (
+            // 等菜单收起、焦点还回去以后再开输入框，不然输入框刚出来就失去焦点，等于没开
+            <Item key="caption" onClick={() => setTimeout(() => void editImageCardCaption(p, imageCard), 120)}>
+              <Captions />
+              {tResearch(imageCard.caption ? "card.caption.editMenu" : "card.caption.menu")}
+            </Item>
+          ),
+        ],
+        textNodes.length > 0
+          ? [
+              <FontSizeRow key="fontSize" project={p} nodes={textNodes} />,
+              <TextAlignRow key="textAlign" project={p} nodes={textNodes} />,
+              toggle("bold", <Bold />, t("toggleBold"), allBold, () =>
+                TextNodeSmartTools.toggleSelectedTextNodesBold(p),
+              ),
+              toggle("wrap", <WrapText />, t("wrapText"), allWrap, () =>
+                TextNodeSmartTools.setSelectedTextNodesWrap(p, !allWrap),
+              ),
+              submenu("textBorder", "border", <SquareDashed />, commands(BOARD_MENU.textBorder)),
+            ]
+          : [],
+        imageNodes.length > 0
+          ? [
+              <Item key="rotateRight" disabled={!canRotateImages} onSelect={() => rotateSelectedImageNodes(p, "cw")}>
+                <RotateCw />
+                {t("rotateClockwise90")}
+              </Item>,
+              <Item key="rotateLeft" disabled={!canRotateImages} onSelect={() => rotateSelectedImageNodes(p, "ccw")}>
+                <RotateCcw />
+                {t("rotateCounterClockwise90")}
+              </Item>,
+            ]
+          : [],
+        [
+          ...commands(BOARD_MENU.section),
+          manualSections.length > 0 && (
+            <Item
+              key="fitSection"
+              onSelect={() => {
+                for (const section of manualSections) section.fitToContent();
+                p.historyManager.recordStep();
+              }}
+            >
+              <Minimize2 />
+              {t("fitSectionToContent")}
+            </Item>
+          ),
+          submenu("sectionBorder", "border", <SquareDashed />, commands(BOARD_MENU.sectionBorder)),
+        ],
+        commands(BOARD_MENU.link),
+        [
+          submenu("edgeLine", "lineStyle", <Minus />, commands(BOARD_MENU.edgeLine)),
+          submenu("edgeArrow", "arrow", <MoveRight />, commands(BOARD_MENU.edgeArrow)),
+          submenu("edgeSource", "sourceAnchor", <CircleDot />, commands(BOARD_MENU.edgeSource)),
+          submenu("edgeTarget", "targetAnchor", <Target />, commands(BOARD_MENU.edgeTarget)),
+          ...commands(BOARD_MENU.edge),
+        ],
+        [
+          submenu("undirectedArrow", "arrow", <MoveRight />, commands(BOARD_MENU.undirectedArrow)),
+          ...commands(BOARD_MENU.undirected),
+        ],
+        [
+          // 给选中的卡片记一笔：做阶段小结时，标过的会优先写进去。只记在活动记录里，卡片本身不变
+          selected.length > 0 && (
+            <Sub key="mark">
+              <SubTrigger>
+                <Flag />
+                {tResearch("activityLog.mark.menu")}
+              </SubTrigger>
+              <SubContent>
+                {ACTIVITY_MARKS.map((mark) => (
+                  <Item
+                    key={mark}
+                    onClick={() => {
+                      if (noteCardMarks(p, selected, mark)) {
+                        toast.success(
+                          tResearch("activityLog.mark.done", {
+                            mark: tResearch(`activityLog.mark.${mark}`),
+                            count: selected.length,
+                          }),
+                        );
+                      } else toast.warning(tResearch("activityLog.mark.outside"));
+                    }}
+                  >
+                    {tResearch(`activityLog.mark.${mark}`)}
+                  </Item>
+                ))}
+              </SubContent>
+            </Sub>
+          ),
+          selected.length > 0 && command("changeTagBySelected"),
+          colorMenu(),
+        ],
+        selected.length > 0
+          ? [
+              submenu(
+                "align",
+                "align",
+                <AlignCenterHorizontal />,
+                commands(BOARD_MENU.align),
+                commands(BOARD_MENU.distribute),
+                commands(BOARD_MENU.pack),
+                [textNodes.length > 1 && submenu("width", "width", <MoveHorizontal />, commands(BOARD_MENU.width))],
+              ),
+              submenu("layout", "layout", <Network />, commands(BOARD_MENU.layout)),
+              submenu("connect", "connect", <Spline />, commands(BOARD_MENU.connect), commands(BOARD_MENU.connectMore)),
+            ]
+          : [],
+        [
+          selected.length > 0 && command("packEntityToSection"),
+          selectedEntitiesInSection(p).length > 0 && (
+            <Item key="moveOutOfSection" onSelect={() => moveSelectedOutOfSection(p)}>
+              <Ungroup />
+              {t("moveOutOfSection")}
+            </Item>
+          ),
+        ],
+        [
+          submenu(
+            "more",
+            "more",
+            <Ellipsis />,
+            commands(BOARD_MENU.moreText),
+            commands(BOARD_MENU.moreConvert),
+            commands(BOARD_MENU.moreImage),
+          ),
+        ],
+      ])}
     </Content>
   );
 }
