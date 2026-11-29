@@ -39,14 +39,13 @@ import AttachmentsWindow from "@/sub/AttachmentsWindow";
 import LogicNodePanel from "@/sub/AutoComputeWindow";
 import BackgroundManagerWindow from "@/sub/BackgroundManagerWindow";
 import ColorPaletteWindow from "@/sub/ColorPaletteWindow";
+import BoardExportWindow from "@/sub/BoardExportWindow";
 import ColorWindow, { ColorManagerPanel } from "@/sub/ColorWindow";
-import ExportPngWindow from "@/sub/ExportPngWindow";
 import GenerateNodeTree, {
   GenerateNodeGraph,
   GenerateNodeMermaid,
   GenerateNodeTreeByMarkdown,
 } from "@/sub/GenerateNodeWindow";
-import NewExportPngWindow from "@/sub/NewExportPngWindow";
 import OnboardingWindow from "@/sub/OnboardingWindow";
 import OutlineWindow from "@/sub/OutlineWindow";
 import RecentFilesWindow from "@/sub/RecentFilesWindow";
@@ -415,6 +414,15 @@ const researchKeyBinds: KeyBindItem[] = [
     icon: FilePlus,
     when: whenAlways,
     onPress: () => emitResearchEvent("newWorkspace"),
+  },
+  {
+    id: "researchExportImage",
+    defaultKey: "",
+    icon: FileImage,
+    when: whenHasProject,
+    onPress: (project) => {
+      BoardExportWindow.open(project!);
+    },
   },
   {
     id: "researchChooseFolder",
@@ -3560,13 +3568,14 @@ export const allKeyBinds: KeyBindItem[] = [
       await project!.stageExportSvg.exportSelectedToSVGFile(path);
     },
   },
+  // 完整菜单里的这两项和「文件 → 导出为图片」开的是同一个窗口，只是先替用户选好范围
   {
     id: "exportPngLegacy",
     defaultKey: "",
     icon: FileImage,
-    when: whenAlways,
-    onPress: () => {
-      ExportPngWindow.open();
+    when: whenHasProject,
+    onPress: (project) => {
+      BoardExportWindow.open(project!, "all");
     },
   },
   {
@@ -3579,7 +3588,7 @@ export const allKeyBinds: KeyBindItem[] = [
         toast.warning("没有选中任何内容");
         return;
       }
-      NewExportPngWindow.open("selected");
+      BoardExportWindow.open(project!, "selected");
     },
   },
   {

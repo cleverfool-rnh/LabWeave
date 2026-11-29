@@ -155,6 +155,8 @@ contextMenu:
   rotateClockwise90: 向右旋转 90°
   rotateCounterClockwise90: 向左旋转 90°
   copyAsImage: 复制为图片
+  exportBoard: 导出白板…
+  exportSelection: 导出所选内容…
   moveOutOfSection: 移出分组
   fitSectionToContent: 适应内容大小
   colorNone: 无填充
@@ -2763,11 +2765,11 @@ keyBinds:
     title: 导出纯文本
     description: 以纯文本格式导出内容
   exportPngLegacy:
-    title: 导出PNG（旧版）
-    description: 使用旧版引擎将舞台导出为PNG图片
+    title: 导出白板为图片…
+    description: 把整块白板存成一张 PNG 图片
   exportPngSelected:
-    title: 导出选中内容为PNG
-    description: 将选中的内容导出为PNG图片
+    title: 导出所选内容为图片…
+    description: 把选中的部分存成一张 PNG 图片
   exportPngSub:
     title: 导出PNG
     description: 将内容导出为PNG图片格式
@@ -3338,6 +3340,9 @@ research:
         description: 选一个放论文、图片和笔记的文件夹
       saveFile:
         title: 保存
+      researchExportImage:
+        title: 导出为图片…
+        description: 把整块白板或选中的部分存成一张 PNG 图片
       openCurrentProjectFileFolder:
         title: 在 Finder 中显示
       researchFocusWorkspace:
@@ -3854,6 +3859,20 @@ research:
   clipboard:
     nothingToPaste: 剪贴板里没有能贴到白板上的文字或图片
     copiedAsImage: 已复制为图片
+  exportImage:
+    title: 导出为图片
+    scope: 范围
+    scopeAll: 整块白板
+    scopeSelected: 所选内容
+    scale: 清晰度
+    background: 背景
+    backgroundBoard: 白板底色
+    backgroundTransparent: 透明
+    size: "{{width}} × {{height}} 像素"
+    sizeShrunk: "{{width}} × {{height}} 像素（最长边限 {{max}}，已缩小）"
+    empty: 白板上没有内容
+    export: 导出…
+    done: "已导出 {{name}}"
   workspace:
     title: 白板
     noFolder: 还没有选择研究文件夹

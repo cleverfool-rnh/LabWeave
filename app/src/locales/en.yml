@@ -1477,6 +1477,8 @@ contextMenu:
   rotateClockwise90: Rotate Right 90°
   rotateCounterClockwise90: Rotate Left 90°
   copyAsImage: Copy as Image
+  exportBoard: Export Board…
+  exportSelection: Export Selection…
   moveOutOfSection: Remove from Section
   fitSectionToContent: Fit to Content
   colorNone: No Fill
@@ -2639,11 +2641,11 @@ controlSettingsGroup:
     title: Export Plain Text
     description: Export content in plain text format
   exportPngLegacy:
-    title: Export PNG (Legacy)
-    description: Export the stage to PNG using the legacy engine
+    title: Export Board as Image…
+    description: Save the whole board as a PNG image
   exportPngSelected:
-    title: Export Selected as PNG
-    description: Export selected content as PNG
+    title: Export Selection as Image…
+    description: Save the selection as a PNG image
   exportPngSub:
     title: Export PNG
     description: Export content as PNG image format
@@ -3219,6 +3221,9 @@ research:
         description: Pick the folder that holds your papers, images and notes
       saveFile:
         title: Save
+      researchExportImage:
+        title: Export as Image…
+        description: Save the whole board or the selection as a PNG image
       openCurrentProjectFileFolder:
         title: Show in Finder
       researchFocusWorkspace:
@@ -3735,6 +3740,20 @@ research:
   clipboard:
     nothingToPaste: The clipboard has no text or image that can be pasted onto the board
     copiedAsImage: Copied as image
+  exportImage:
+    title: Export as Image
+    scope: Range
+    scopeAll: Whole Board
+    scopeSelected: Selection
+    scale: Resolution
+    background: Background
+    backgroundBoard: Board Color
+    backgroundTransparent: Transparent
+    size: "{{width}} × {{height}} px"
+    sizeShrunk: "{{width}} × {{height}} px (reduced to the {{max}} px limit)"
+    empty: The board is empty
+    export: Export…
+    done: "Exported {{name}}"
   workspace:
     title: Boards
     noFolder: No research folder chosen yet

@@ -23,6 +23,7 @@ import { ImageNode, rotateSelectedImageNodes } from "@/core/stage/stageObject/en
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode, type TextNodeAlign } from "@/core/stage/stageObject/entity/TextNode";
 import { activeResourceTabAtom } from "@/state";
+import BoardExportWindow from "@/sub/BoardExportWindow";
 import ColorPaletteWindow from "@/sub/ColorPaletteWindow";
 import ColorWindow from "@/sub/ColorWindow";
 import { cn } from "@/utils/cn";
@@ -45,6 +46,7 @@ import {
   CircleDot,
   Ellipsis,
   ExternalLink,
+  FileImage,
   Flag,
   ImageIcon,
   Minimize2,
@@ -471,6 +473,14 @@ export default function MyContextMenuContent() {
           [command("paste", { always: true }), command("selectAll")],
           commands(BOARD_MENU.create),
           BOARD_MENU.history.map((id) => command(id, { always: true })),
+          [
+            p.stage.length > 0 && (
+              <Item key="exportBoard" onSelect={() => BoardExportWindow.open(p, "all")}>
+                <FileImage />
+                {t("exportBoard")}
+              </Item>
+            ),
+          ],
           [Settings.mouseLeftMode === "draw" && penColorMenu()],
         ])}
       </Content>
@@ -638,6 +648,14 @@ export default function MyContextMenuContent() {
             <Item key="moveOutOfSection" onSelect={() => moveSelectedOutOfSection(p)}>
               <Ungroup />
               {t("moveOutOfSection")}
+            </Item>
+          ),
+        ],
+        [
+          selected.length > 0 && (
+            <Item key="exportSelection" onSelect={() => BoardExportWindow.open(p, "selected")}>
+              <FileImage />
+              {t("exportSelection")}
             </Item>
           ),
         ],
