@@ -91,6 +91,15 @@ export class ControllerNodeConnectionClass extends ControllerClass {
     return this._isUsing;
   }
 
+  /**
+   * 按下以后拖出去了才算在拉线。原地右键只是要弹菜单：这时不画预览线、不闪节点、不出声，
+   * 否则全选后右键会看到所有节点都朝鼠标连了一下。
+   */
+  private _dragStarted = false;
+  public get showsPreview(): boolean {
+    return this._isUsing && this._dragStarted;
+  }
+
   constructor(protected readonly project: Project) {
     super(project);
     this.registerControlKeyEvents();
@@ -238,38 +247,29 @@ export class ControllerNodeConnectionClass extends ControllerClass {
      *       └─┘              └─┘
      * 右边的方法还是有用的，减少了一步提前框选的操作。
      */
-    if (this.connectFromEntities.includes(clickedConnectableEntity)) {
-      // 多重连接
-      for (const node of this.project.stageManager.getConnectableEntity()) {
-        if (node.isSelected) {
-          // 特效
-          this.project.effects.addEffect(
-            new RectangleNoteEffect(
-              new ProgressNumber(0, 15),
-              node.collisionBox.getRectangle().clone(),
-              this.project.stageStyleManager.currentStyle.effects.successShadow.clone(),
-            ),
-          );
-        }
-      }
-    } else {
+    if (!this.connectFromEntities.includes(clickedConnectableEntity)) {
       // 不触发多重连接
       // 只触发一次连接
       this.connectFromEntities = [clickedConnectableEntity];
-      // 特效
+    }
+    this._isUsing = true;
+    this._dragStarted = false;
+    this.updatePreviewDirections();
+  }
+
+  private startDrag() {
+    this._dragStarted = true;
+    for (const node of this.connectFromEntities) {
       this.project.effects.addEffect(
         new RectangleNoteEffect(
           new ProgressNumber(0, 15),
-          clickedConnectableEntity.collisionBox.getRectangle().clone(),
+          node.collisionBox.getRectangle().clone(),
           this.project.stageStyleManager.currentStyle.effects.successShadow.clone(),
         ),
       );
     }
-    // 播放音效
     SoundService.play.connectLineStart();
-    this._isUsing = true;
     this.project.controller.setCursorName(CursorNameEnum.Crosshair);
-    this.updatePreviewDirections();
   }
 
   /**
@@ -294,6 +294,11 @@ export class ControllerNodeConnectionClass extends ControllerClass {
 
   private mouseMove(event: MouseEvent) {
     const worldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
+    if (!this._dragStarted) {
+      // 和松开时分辨「点一下」还是「拖过去」用的是同一个距离
+      if (worldLocation.distance(this._lastRightMousePressLocation) < 5) return;
+      this.startDrag();
+    }
     // 添加轨迹
     if (
       this.mouseLocations.length === 0 ||
@@ -613,6 +618,7 @@ export class ControllerNodeConnectionClass extends ControllerClass {
     this.connectFromEntities = [];
     this.connectToEntity = null;
     this._isUsing = false;
+    this._dragStarted = false;
     this._startImageLocation.clear();
     this._endImageLocation = null;
     this._hoverImageLocation = null;

@@ -172,6 +172,13 @@ describe("Zotero-compatible PDF annotation records", () => {
     expect(filterAnnotations([first, second], "论文", annotationColors.blue)).toEqual([second]);
     expect(filterAnnotations([first, second], "论文", annotationColors.yellow)).toEqual([]);
   });
+
+  it("keeps boxed images out of a color filter, since they carry no color of their own", () => {
+    const text = highlight();
+    const image = { ...highlight(), id: "boxed", type: "image" as const, sortIndex: "00009|000000|00000" };
+    expect(filterAnnotations([image, text], "", "")).toEqual([text, image]);
+    expect(filterAnnotations([image, text], "", text.color)).toEqual([text]);
+  });
 });
 
 describe("PDF user-space coordinates", () => {
