@@ -423,7 +423,7 @@ export class Renderer {
 
   /** 手动连接线 */
   private renderConnectingLine() {
-    if (this.project.controller.nodeConnection.isUsing) {
+    if (this.project.controller.nodeConnection.showsPreview) {
       const mouseLocation = this.transformView2World(MouseLocation.vector());
       const connectTargetNode = this.project.controller.nodeConnection.connectToEntity;
       const sourceRectRate = this.project.controller.nodeConnection.getPreviewSourceRectangleRate();

@@ -237,7 +237,8 @@ export function filterAnnotations(items: PdfAnnotation[], query: string, color: 
   const needle = query.trim().toLocaleLowerCase();
   return sortedAnnotations(items).filter(
     (item) =>
-      (!color || item.color === color) &&
+      // 框下来的图不分颜色：页面上的框是中性的，卡片上也不给选，所以按颜色筛时不算它
+      (!color || (item.type !== "image" && item.color === color)) &&
       (!needle ||
         [item.text, item.comment, item.authorName, item.pageLabel, ...item.tags.map((tag) => tag.name)].some((text) =>
           text?.toLocaleLowerCase().includes(needle),

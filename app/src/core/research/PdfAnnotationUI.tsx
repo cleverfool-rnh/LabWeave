@@ -775,6 +775,7 @@ function AnnotationCard({
     if (c.selected === item.id) card.current?.scrollIntoView?.({ block: "nearest" });
   }, [c.selected, item.id]);
   const readOnly = !!item.readOnly || !c.enabled;
+  const colored = item.type !== "image";
   const page = c.pdf.pages[item.position.pageIndex];
   const go = () => {
     c.select(item.id);
@@ -787,7 +788,7 @@ function AnnotationCard({
     <Card
       ref={card}
       className={cn("gap-2 rounded-md border-l-4 py-2", c.selected === item.id && "ring-primary ring-1")}
-      style={{ borderLeftColor: item.color }}
+      style={colored ? { borderLeftColor: item.color } : undefined}
       data-annotation-card={item.id}
       tabIndex={0}
       aria-label={t("annotation.jump")}
@@ -866,7 +867,11 @@ function AnnotationCard({
       </CardContent>
       {(!readOnly || sendable) && (
         <CardFooter className="justify-between gap-1 px-3">
-          {readOnly ? <span /> : <Colors fit value={item.color} onChange={(color) => c.edit(item.id, { color })} />}
+          {readOnly || !colored ? (
+            <span />
+          ) : (
+            <Colors fit value={item.color} onChange={(color) => c.edit(item.id, { color })} />
+          )}
           <div className="flex gap-1 transition-opacity duration-150 peer-data-[covers=true]:pointer-events-none peer-data-[covers=true]:opacity-0">
             {sendable && (
               <BoardMenu onPick={(board) => onSend(item, board)}>
@@ -997,7 +1002,7 @@ function AnnotationShape({
   const rects = position.pageIndex === page.index ? position.rects : position.nextPageRects;
   if (item.type === "image" && rects?.length) {
     // 照 Agentero：平时不画框，免得挡着看图；鼠标移上去或选中时才淡入一个中性的细框。
-    // 左上角留一个批注颜色的小点，知道这里框过。页面总是白底，颜色写死，不跟主题走。
+    // 左上角留一个小点，知道这里框过。框下来的图不分颜色，小点和框一样是中性的。页面总是白底，颜色写死，不跟主题走。
     return (
       <g
         data-annotation-id={item.id}
@@ -1016,7 +1021,10 @@ function AnnotationShape({
                 cx={origin.x}
                 cy={origin.y}
                 r={3 / scale}
-                fill={item.color}
+                fill="rgba(30, 34, 45, 0.5)"
+                stroke="rgba(255, 255, 255, 0.8)"
+                strokeWidth={1}
+                vectorEffect="non-scaling-stroke"
                 className={cn("transition-opacity duration-150", selected ? "opacity-0" : "group-hover:opacity-0")}
               />
               <g data-region-frame className={cn("transition-opacity duration-150", shown)}>

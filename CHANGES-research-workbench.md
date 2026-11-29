@@ -1516,3 +1516,21 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `FileCardRenderer.tsx`：去掉压在图上的小块，加画说明；选中、悬停时图和说明合起来只描一圈。`FileCardFactory.ts` 去掉弹窗填标题的 `promptImageCaption`。文案：「图片标题」改叫「图片说明」，去掉弹窗用的两条。
 - 测试：`FileCardNode.test.ts`、`FileCardRenderer.test.ts` 各加一条，`ImageEdgeEndpoints.test.ts` 的假实体补上新属性。样子和原位编辑是在开发版里截图确认的。
 - 第一版改动由飞书反馈机器人（Codex）生成。它是在每张图片下面常驻一条「▸ 添加批注」、点开写批注，另加了两项数据，并把原有的图片标题改成鼠标移上去才显示。Claude 保留了「说明放在图下面、连线只认图片」这部分，其余重做成上面这样：不加新数据，标题和批注并成一样东西，没写就不显示。
+
+### 121. 标签栏变宽变窄时，选中标签的底框跟着走（2026-11-28）
+
+- 原来选中标签的底框（或底线）有 0.3 秒的滑动动画，切换标签和标签栏自己变宽都用它。拖 PDF 阅读侧栏的宽度时，底框就用这 0.3 秒去追标签，看着慢半拍、和字错开。
+- `app/src/components/ui/tabs.tsx`：滑动只留给切换标签；标签栏的尺寸变了，底框在同一帧直接贴到位。第一次显示时也不再从左上角滑过来。这是公用的标签组件，程序里别处的标签一起改好。
+
+### 122. PDF 批注：框下来的图不再分颜色（2026-11-28）
+
+- 原来框选图片的批注卡片上也有一排颜色圆点。这个颜色只用在卡片左边的色条、页面上框左上角的小点和顶上的颜色筛选，页面上的框本身是中性的，选了也看不出区别。
+- `app/src/core/research/PdfAnnotationUI.tsx`：框选图片的卡片不显示颜色圆点，左边色条用卡片边框的颜色；页面上那个小点改成和框一样的中性色。
+- `app/src/core/research/PdfAnnotations.ts`：按颜色筛选时不算框下来的图（不筛颜色时照常列出）。文件里已有的颜色字段不动。
+- 测试：`PdfAnnotations.test.ts` 加一条。
+
+### 123. 全选后右键不再闪一下连线（2026-11-28）
+
+- 原来右键在节点上按下的那一刻，程序就当成要从所有选中的节点往外拉线：立刻画预览线、让这些节点闪一下、响一声，松开时发现没拖动才改成弹菜单。全选后右键就会看到所有节点都朝鼠标连了一下。
+- `app/src/core/service/controlService/controller/concrete/ControllerNodeConnection.tsx`：按下时只记下从哪些节点出发；鼠标拖开（和松开时分辨点击还是拖动用的同一个距离）以后才开始画预览线、闪节点、出声、换光标。`app/src/core/render/canvas2d/renderer.tsx` 跟着只在这以后画预览线。
+- 测试：新增 `ControllerNodeConnection.test.ts`。

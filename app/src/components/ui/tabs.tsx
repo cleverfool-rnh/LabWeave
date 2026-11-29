@@ -3,6 +3,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import * as React from "react";
+import { flushSync } from "react-dom";
 
 import { cn } from "@/utils/cn";
 
@@ -48,26 +49,22 @@ function TabsList({
     width: 0,
     height: 0,
     ready: false,
+    slide: false,
   });
 
-  const updateIndicator = React.useCallback(() => {
-    const list = listRef.current;
-    if (!list) return;
-
-    const active = list.querySelector<HTMLElement>('[data-state="active"]');
+  const updateIndicator = React.useCallback((slide: boolean) => {
+    const active = listRef.current?.querySelector<HTMLElement>('[data-state="active"]');
     if (!active) {
       setIndicator((prev) => ({ ...prev, ready: false }));
       return;
     }
-
-    requestAnimationFrame(() => {
-      setIndicator({
-        left: active.offsetLeft,
-        top: active.offsetTop,
-        width: active.offsetWidth,
-        height: active.offsetHeight,
-        ready: true,
-      });
+    setIndicator({
+      left: active.offsetLeft,
+      top: active.offsetTop,
+      width: active.offsetWidth,
+      height: active.offsetHeight,
+      ready: true,
+      slide,
     });
   }, []);
 
@@ -75,12 +72,15 @@ function TabsList({
     const list = listRef.current;
     if (!list) return;
 
-    updateIndicator();
+    const place = requestAnimationFrame(() => updateIndicator(false));
+    // 滑动只留给切换标签。标签栏自己变宽变窄时（拖侧栏、改窗口大小）底框要在同一帧贴上去，
+    // 否则它会用那 0.3 秒去追标签，看着慢半拍
+    const follow = () => flushSync(() => updateIndicator(false));
 
-    const resizeObserver = new ResizeObserver(updateIndicator);
+    const resizeObserver = new ResizeObserver(follow);
     resizeObserver.observe(list);
 
-    const mutationObserver = new MutationObserver(updateIndicator);
+    const mutationObserver = new MutationObserver(() => requestAnimationFrame(() => updateIndicator(true)));
     mutationObserver.observe(list, {
       attributes: true,
       attributeFilter: ["data-state"],
@@ -88,12 +88,13 @@ function TabsList({
       subtree: true,
     });
 
-    window.addEventListener("resize", updateIndicator);
+    window.addEventListener("resize", follow);
 
     return () => {
+      cancelAnimationFrame(place);
       resizeObserver.disconnect();
       mutationObserver.disconnect();
-      window.removeEventListener("resize", updateIndicator);
+      window.removeEventListener("resize", follow);
     };
   }, [updateIndicator]);
 
@@ -109,7 +110,8 @@ function TabsList({
         aria-hidden
         data-slot="tabs-indicator"
         className={cn(
-          "pointer-events-none absolute rounded-md border border-transparent transition-all duration-300 ease-in-out",
+          "pointer-events-none absolute rounded-md border border-transparent",
+          indicator.slide ? "transition-all duration-300 ease-in-out" : "transition-none",
           variant === "capsule"
             ? "bg-accent rounded-full [corner-shape:round]"
             : "bg-background dark:border-input dark:bg-input/30 shadow-sm",
