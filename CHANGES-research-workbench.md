@@ -1534,3 +1534,11 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 原来右键在节点上按下的那一刻，程序就当成要从所有选中的节点往外拉线：立刻画预览线、让这些节点闪一下、响一声，松开时发现没拖动才改成弹菜单。全选后右键就会看到所有节点都朝鼠标连了一下。
 - `app/src/core/service/controlService/controller/concrete/ControllerNodeConnection.tsx`：按下时只记下从哪些节点出发；鼠标拖开（和松开时分辨点击还是拖动用的同一个距离）以后才开始画预览线、闪节点、出声、换光标。`app/src/core/render/canvas2d/renderer.tsx` 跟着只在这以后画预览线。
 - 测试：新增 `ControllerNodeConnection.test.ts`。
+
+### 124. 分组框：缩小范围能把节点拿出去（2026-11-28）
+
+- 第 119 条只做了一半：拖小方块往外拖能把旁边的节点圈进来，往回缩却被卡在「正好包住内容」，节点拿不出去（只能按住 Alt 拖，没人知道）。
+- `app/src/core/stage/stageObject/entity/Section.tsx`：拖小方块时框跟着鼠标走，不再卡在内容边上（最小留一个标题条加 50 的高度）。松手时按中心点定归属：中心被圈进来的节点进组，中心落到框外的出组、留在原地，落到外面一层（外面还套着分组框就归它）。然后框再撑到不切着留下的节点；缩到内容以内又没有节点出去，就回到自动贴合。分组框空了也留着，不变成文本节点。原来圈进来要求整个节点都在框里，现在和出去用同一条规则。
+- 拖动过程中有提示：松手后会进来的节点描上选中色，会出去的变淡、描虚线（`SectionRenderer.renderResizePreviews`，在所有节点画完以后画）。
+- 新增 `app/src/core/research/SectionMembership.ts`：`moveSelectedOutOfSection` 把选中的节点拿到外面一层，再挪到最近的空位，给右键菜单的「移出分组」用（菜单见下一条）。
+- 测试：`StageManager.test.ts` 里调范围那条改成新规则，补上缩出去、套着分组框时缩出去、右键移出三种情况。

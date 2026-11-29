@@ -21,8 +21,11 @@ vi.mock("@/utils/font", () => ({
 }));
 vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("@/components/ui/dialog", () => ({ Dialog: {} }));
+vi.mock("@/core/research/OverlapResolver", () => ({ nudgeEntitiesOutOfOverlap: vi.fn() }));
 
 import { StageManager } from "./StageManager";
+import { nudgeEntitiesOutOfOverlap } from "@/core/research/OverlapResolver";
+import { moveSelectedOutOfSection, selectedEntitiesInSection } from "@/core/research/SectionMembership";
 import type { Project } from "@/core/Project";
 import { ControllerSectionEditClass } from "@/core/service/controlService/controller/concrete/ControllerSectionEdit";
 import { SectionInOutManager } from "./concreteMethods/StageSectionInOutManager";
@@ -198,7 +201,8 @@ describe("StageManager.updateReferences", () => {
 
     const controller = new ControllerSectionEditClass(project);
     const pointer = (x: number, y: number) => ({ button: 0, clientX: x, clientY: y }) as MouseEvent;
-    const release = pointer(450, start.center.y + 50);
+    // 松手处越过了 added 的中心（320），没到 partial 的中心（450）
+    const release = pointer(440, start.center.y + 50);
     // 边框上不是小方块的地方：不调范围，留给「拖边框挪动」
     const onBorder = pointer(start.right, start.top + 25);
     expect(group.findResizeHandle(new Vector(onBorder.clientX, onBorder.clientY))).toBeNull();
@@ -217,10 +221,13 @@ describe("StageManager.updateReferences", () => {
 
     controller.mousedown(rightHandle);
     controller.mousemove(release);
+    // 松手前只是提示谁会进来，归属还没变
     expect(group.children).toEqual([original]);
+    expect(group.resizePreview).toEqual({ joining: [added], leaving: [] });
     controller.mouseup(release);
+    expect(group.resizePreview).toBeNull();
     expect(project.historyManager.recordStep).toHaveBeenCalledOnce();
-    expect(group.rectangle).toEqual(Rectangle.fromEdges(start.left, start.top, 450, start.bottom));
+    expect(group.rectangle).toEqual(Rectangle.fromEdges(start.left, start.top, 440, start.bottom));
     expect(group.children).toEqual([original, added]);
     expect(added.parentSection).toBe(group);
     expect(partial.parentSection).toBeNull();
@@ -235,15 +242,16 @@ describe("StageManager.updateReferences", () => {
     expect(reopened.rectangle).toEqual(group.rectangle);
     expect(reopened.children.map((child) => child.collisionBox.getRectangle())).toEqual(positions.slice(0, 2));
 
-    // 往回缩：最多缩到正好包住里面的内容（四周留白 30），内容不动
-    const shrink = group.beginResize({ x: 1, y: 1 }, group.rectangle.rightBottom)!;
-    shrink.update(group.rectangle.leftTop);
+    // 往回缩，但没越过 added 的中心：谁也不出去，框弹回正好包住内容（四周留白 30），内容不动
+    const fitted = Rectangle.fromEdges(start.left, start.top, added.rectangle.right + 30, start.bottom);
+    const rightHandleOf = (rect: Rectangle) => new Vector(rect.right, rect.center.y);
+    const shrink = group.beginResize({ x: 1, y: 0 }, rightHandleOf(group.rectangle))!;
+    shrink.update(new Vector(added.rectangle.center.x + 5, start.center.y));
+    expect(group.resizePreview).toEqual({ joining: [], leaving: [] });
     expect(shrink.finish()).toBe(true);
-    expect(group.rectangle).toEqual(
-      Rectangle.fromEdges(start.left, start.top, added.rectangle.right + 30, start.bottom),
-    );
+    expect(group.rectangle).toEqual(fitted);
+    expect(group.children).toEqual([original, added]);
     expect(nodes.map((node) => node.rectangle)).toEqual(positions);
-    const fitted = group.rectangle;
     // 再拖大一次，然后双击小方块：丢掉手动调的范围，回到正好包住内容
     const grow = group.beginResize({ x: 0, y: 1 }, new Vector(fitted.center.x, fitted.bottom))!;
     grow.update(new Vector(fitted.center.x, fitted.bottom + 200));
@@ -251,10 +259,49 @@ describe("StageManager.updateReferences", () => {
     expect(group.rectangle.bottom).toBe(fitted.bottom + 200);
     controller.mouseDoubleClick(pointer(group.rectangle.right, group.rectangle.bottom));
     expect(group.rectangle).toEqual(fitted);
-    // 回到自动贴合以后，内容少了，框跟着缩
-    group.children.splice(group.children.indexOf(added), 1);
-    group.adjustLocationAndSize();
+    // 缩过 added 的中心：它出组，留在原地；框停在松手的位置，分组框自己还在
+    const letGo = group.beginResize({ x: 1, y: 0 }, rightHandleOf(fitted))!;
+    letGo.update(new Vector(added.rectangle.center.x - 5, start.center.y));
+    expect(group.resizePreview).toEqual({ joining: [], leaving: [added] });
+    expect(letGo.finish()).toBe(true);
+    expect(group.children).toEqual([original]);
+    expect(added.parentSection).toBeNull();
+    expect(project.stage).toContain(group);
+    expect(group.rectangle).toEqual(
+      Rectangle.fromEdges(start.left, start.top, added.rectangle.center.x - 5, start.bottom),
+    );
+    expect(nodes.map((node) => node.rectangle)).toEqual(positions);
+    controller.mouseDoubleClick(pointer(group.rectangle.right, group.rectangle.bottom));
     expect(group.rectangle).toEqual(start);
+
+    // 套在别的分组框里时，缩出去的节点落到外面那一层
+    const kept = nodeAt(1000);
+    const moved = nodeAt(1200);
+    const inner = new Section(project, { children: [kept, moved] });
+    const outer = new Section(project, { children: [inner] });
+    project.stage.push(kept, moved, inner, outer);
+    project.stageManager.updateReferences();
+    inner.isSelected = true;
+    const narrow = inner.beginResize({ x: 1, y: 0 }, rightHandleOf(inner.rectangle))!;
+    narrow.update(new Vector(moved.rectangle.center.x - 5, inner.rectangle.center.y));
+    expect(narrow.finish()).toBe(true);
+    expect(inner.children).toEqual([kept]);
+    expect(moved.parentSection).toBe(outer);
+    expect(outer.children).toEqual([inner, moved]);
+    inner.isSelected = false;
+
+    // 右键「移出分组」：选中的节点落到外面一层并挪到空位，空了的分组框还留着；选中的分组框自己不算
+    kept.isSelected = true;
+    expect(selectedEntitiesInSection(project)).toEqual([kept]);
+    vi.mocked(project.historyManager.recordStep).mockClear();
+    expect(moveSelectedOutOfSection(project)).toBe(true);
+    expect(kept.parentSection).toBe(outer);
+    expect(inner.children).toEqual([]);
+    expect(project.stage).toContain(inner);
+    expect(nudgeEntitiesOutOfOverlap).toHaveBeenCalledWith(project, [kept]);
+    expect(project.historyManager.recordStep).toHaveBeenCalledOnce();
+    kept.isSelected = false;
+    expect(moveSelectedOutOfSection(project)).toBe(false);
 
     expect(group.findResizeHandle(group.rectangle.center)).toBeNull();
     expect(group.beginResize({ x: -1, y: -1 }, group.rectangle.leftTop)!.finish()).toBe(false);
