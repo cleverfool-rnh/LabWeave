@@ -57,6 +57,7 @@ vi.mock("@/core/service/Settings", () => ({
     textNodeExitEditMode: "enter",
     textNodeExitEditModeOnWheel: false,
     textNodeAutoFormatTreeWhenInput: false,
+    textNodeManualDefaultCharWidth: 20,
     historyRecordMode: "timeEfficient",
     historySize: 20,
     showDebug: false,
@@ -334,5 +335,46 @@ describe("TextNode horizontal alignment and typography", () => {
     expect(project.stage.map((n) => n.getFontSize())).toEqual([20, 20]);
     project.historyManager.undo();
     expect(project.stage.map((n) => n.getFontSize())).toEqual([8, 36]);
+  });
+
+  it("turning wrap on keeps a short node's width and only narrows one wider than the default", () => {
+    const project = {
+      stage: [] as TextNode[],
+      projectState: 0,
+      emit: vi.fn(),
+      graphMethods: { edgeParentArray: () => [] },
+      stageManager: {
+        getSelectedEntities: () => project.stage.filter((node) => node.isSelected),
+        updateReferences: vi.fn(),
+      },
+      historyManager: null as unknown as HistoryManager,
+      // 固定宽度时按宽度折行量高度；这里只关心宽度
+      textRenderer: {
+        measureMultiLineTextSize: (text: string, size: number, width: number) =>
+          new Vector(Math.min(Array.from(text).length * size * 0.5, width), size * 1.5),
+      },
+    };
+    const make = (uuid: string, text: string) =>
+      new TextNode(project as never, {
+        uuid,
+        text,
+        collisionBox: new CollisionBox([new Rectangle(new Vector(0, 0), new Vector(0, 0))]),
+      });
+    const short = make("short", "方法对比");
+    const long = make("long", "字".repeat(80));
+    project.stage = [short, long];
+    project.historyManager = new HistoryManager(project as never);
+    short.isSelected = long.isSelected = true;
+    const widths = () => project.stage.map((node) => node.rectangle.width);
+    const fitted = widths();
+
+    TextNodeSmartTools.setSelectedTextNodesWrap(project as never, true);
+    expect(project.stage.map((node) => node.sizeAdjust)).toEqual(["manual", "manual"]);
+    expect(widths()[0]).toBe(fitted[0]);
+    expect(widths()[1]).toBeLessThan(fitted[1]);
+
+    TextNodeSmartTools.setSelectedTextNodesWrap(project as never, false);
+    expect(project.stage.map((node) => node.sizeAdjust)).toEqual(["auto", "auto"]);
+    expect(widths()).toEqual(fitted);
   });
 });
