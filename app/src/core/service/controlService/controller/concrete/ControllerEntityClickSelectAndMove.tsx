@@ -1,5 +1,13 @@
 import { findEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
 import { applyDragPlacement, findOverlappedEntities, planDragPlacement } from "@/core/research/OverlapResolver";
+import {
+  applyDrop,
+  dropAncestors,
+  type DropPlan,
+  findDropSection,
+  holdSections,
+  planDrop,
+} from "@/core/research/SectionMembership";
 import { ControllerClass } from "@/core/service/controlService/controller/ControllerClass";
 import { ShakeDetector } from "@/core/service/controlService/controller/utils/ShakeDetector";
 import { ConnectNodeSmartTools } from "@/core/service/dataManageService/connectNodeSmartTools";
@@ -33,6 +41,12 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
   private isLastMoveWithChildren = false;
   /** 拖动中被拖动的实体压住的实体，渲染时描红；不拖动时为空 */
   public overlapHintEntities: ReadonlySet<Entity> = new Set();
+  /** 被拖着的那个点：按下的位置加上实体实际挪过的距离。按住 Shift 锁轴时和鼠标位置不一样 */
+  private grabPoint = Vector.getZero();
+  /** 按下时 grabPoint 落在哪个分组框里；还没拖动过是 undefined */
+  private dropStart: Section | null | undefined = undefined;
+  /** 拖动中松手后谁会换分组框，渲染时提示；不拖动时为 null */
+  public dropPreview: DropPlan | null = null;
 
   private getDraggedEntities(): Entity[] {
     return this.isLastMoveWithChildren
@@ -42,6 +56,19 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
 
   private clearOverlapHint() {
     if (this.overlapHintEntities.size > 0) this.overlapHintEntities = new Set();
+    this.dropPreview = null;
+  }
+
+  /** 拖动中定住的分组框这时再调整。changeSections 为 false 时只调整大小，谁也不换框 */
+  private settleSections(changeSections: boolean) {
+    if (this.dropStart === undefined) return;
+    const dragged = this.getDraggedEntities();
+    applyDrop(
+      this.project,
+      dragged,
+      changeSections ? planDrop(this.project, dragged, this.dropStart, this.grabPoint) : { target: null, moving: [] },
+    );
+    this.dropStart = undefined;
   }
 
   public mousedown: (event: MouseEvent) => void = (event: MouseEvent) => {
@@ -61,6 +88,8 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
 
     const pressWorldLocation = this.project.renderer.transformView2World(this.mouseDownViewLocation);
     this.lastMoveLocation = pressWorldLocation.clone();
+    this.grabPoint = pressWorldLocation.clone();
+    this.dropStart = undefined;
 
     // 检查是否点击了缩放控制点，如果是，就不要触发移动事件
     if (this.project.controllerUtils.isClickedResizeRect(pressWorldLocation)) {
@@ -224,19 +253,27 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
 
       // 根据模式选择移动方式：反转模式下默认树形移动、按住Ctrl单一移动；正常模式相反
       this.isLastMoveWithChildren = Settings.reverseTreeMoveMode ? !isControlPressed : isControlPressed;
-      if (this.isLastMoveWithChildren) {
-        this.project.entityMoveManager.moveEntitiesWithChildren(diffLocation);
-      } else {
-        this.project.entityMoveManager.moveSelectedEntities(diffLocation);
-      }
+      const dragged = this.getDraggedEntities();
+      if (this.dropStart === undefined) this.dropStart = findDropSection(this.project, dragged, this.grabPoint);
+      holdSections(this.project, () => {
+        if (this.isLastMoveWithChildren) {
+          this.project.entityMoveManager.moveEntitiesWithChildren(diffLocation);
+        } else {
+          this.project.entityMoveManager.moveSelectedEntities(diffLocation);
+        }
+      });
+      this.grabPoint = this.grabPoint.add(diffLocation);
+      this.dropPreview = planDrop(this.project, dragged, this.dropStart, this.grabPoint);
+      const joined = dropAncestors(this.dropPreview);
 
       // 预瞄反馈
-      this.overlapHintEntities = findOverlappedEntities(this.project, this.getDraggedEntities());
+      this.overlapHintEntities = findOverlappedEntities(this.project, dragged, joined);
       const plan = planDragPlacement(
         this.project,
-        this.getDraggedEntities(),
+        dragged,
         Settings.enableDragAutoAlign,
         Settings.enableDragAlignToGrid,
+        joined,
       );
       if (plan.alignment) {
         for (const target of plan.alignment.targets) {
@@ -272,6 +309,7 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
     this.clearOverlapHint();
     if (Settings.viewerMode) {
       this.isMovingEntity = false;
+      this.dropStart = undefined;
       this.shakeDetector.reset();
       this.shiftAxisLock = null;
       this.shiftAccumulatedDelta = Vector.getZero();
@@ -286,22 +324,23 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
 
     const mouseUpViewLocation = new Vector(event.clientX, event.clientY);
     const diffLocation = mouseUpViewLocation.subtract(this.mouseDownViewLocation);
-    if (diffLocation.magnitude() > 5) {
-      // 判定为有效吸附的拖拽操作
-      if (this.isMovingEntity) {
-        // 拖动中允许叠放，松手时只把被拖的这一组挪到最近的空位
-        applyDragPlacement(
+    // 判定为有效吸附的拖拽操作
+    const isDrag = diffLocation.magnitude() > 5 && this.isMovingEntity;
+    // 先定归属再挪开压住的东西：哪些框不用避开，要按新的父框算
+    this.settleSections(isDrag);
+    if (isDrag) {
+      // 拖动中允许叠放，松手时只把被拖的这一组挪到最近的空位
+      applyDragPlacement(
+        this.project,
+        planDragPlacement(
           this.project,
-          planDragPlacement(
-            this.project,
-            this.getDraggedEntities(),
-            Settings.enableDragAutoAlign,
-            Settings.enableDragAlignToGrid,
-          ),
-        );
+          this.getDraggedEntities(),
+          Settings.enableDragAutoAlign,
+          Settings.enableDragAlignToGrid,
+        ),
+      );
 
-        this.project.historyManager.recordStep(); // 记录一次历史
-      }
+      this.project.historyManager.recordStep(); // 记录一次历史
     }
 
     this.isMovingEntity = false;
@@ -314,5 +353,6 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
     super.mouseMoveOutWindowForcedShutdown(_outsideLocation);
     this.isMovingEntity = false;
     this.clearOverlapHint();
+    this.settleSections(false);
   }
 }

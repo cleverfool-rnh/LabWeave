@@ -1581,3 +1581,18 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 没动的：SVG、纯文本、Markdown、Mermaid 几种导出仍只在完整菜单里。
 - 文案：`research.exportImage.*`、`research.menu.items.researchExportImage`、`contextMenu.exportBoard`、`contextMenu.exportSelection`；`zh_TW.yml` 重新生成。
 - 测试：`native-macos-menu.test.ts` 的「文件」菜单清单加上新命令；`ResearchMenu.test.ts` 原有的「每个科研命令都在菜单和命令面板里」那条覆盖了新命令。导出窗口的样子和导出来的图要在开发版里看。
+
+### 128. 分组框：节点直接拖进拖出，拖动时框不动（2026-11-28）
+
+- 原来拖动节点时，它所在的分组框（连同外面各层）一路跟着撑大，所以节点永远拖不出去；拖到别的分组框上松手，又会被防重叠挪开，也拖不进去。第 124 条用「缩小范围把节点缩出去」补过一次，但用起来不顺手。
+- 现在用鼠标拖节点时，分组框都定在原地不动。松手时看被拖着的那个点（不锁轴时就是鼠标）落在哪个分组框里：
+  - 还在按下时的那个框里：就是在框里挪位置，谁也不换框。节点露出框边的，松手后框才撑大把它包住。
+  - 落进别的分组框：被拖的这一组都进那个框，框撑大把它们包住。
+  - 落到所有框外面：出组，放在画布上（套着的分组框就归外面那一层），原来的框缩回去。分组框空了也留着。
+- 不按每张卡片各自的位置判断：两个框里各选一张一起挪一点，不会把其中一张拽进另一个框。被拖着走的分组框不算目标，折叠的不算，落在锁住的分组框里算它外面那一层；背景图拖动时不换框。
+- 拖动中有提示：要进的分组框描上选中色；要出到画布上的节点变淡、描虚线。要进的那个框不再被当成「被压住」描红，松手后也不会把节点从里面挪开。
+- 拖小方块调范围改回第 119 条的规则：往里最多缩到正好包住内容，不再把节点缩出去；往外拖大时圈进来的节点照旧进组。右键「移出分组」保留。
+- `app/src/core/research/SectionMembership.ts`：加 `holdSections`（拖动时让 `move()` 不连锁调整父框）、`findDropSection`、`planDrop`、`dropAncestors`、`applyDrop`。`ControllerEntityClickSelectAndMove.tsx` 拖动时用它们，松手先定归属、再挪开压住的东西；鼠标移出窗口中断拖动时只把框调整好，不换框。`StageEntityMoveManager.moveEntityUtils` 在 `holdSections` 里不调整父框。`OverlapResolver.ts` 的 `findOverlappedEntities`、`planDragPlacement` 多一个可选参数，指定哪些不用避开。
+- `Section.tsx`：`beginResize` 按内容范围限住每条边，`resizePreview` 只剩「会进来的」。`SectionRenderer.renderResizePreviews` 改名 `renderMembershipPreviews`，加画拖动的提示。
+- 键盘方向键、触控板两指挪动节点不变（框照旧跟着走，也不换框）；按住 Alt 拖动的「跳进跳出」不变。
+- 测试：`StageManager.test.ts` 里调范围那条改成缩到内容就停，加上拖动时框不动、松手后包住露出的部分、拖出里层归到外层、拖到画布上出组、从画布拖进空框、两个框里各一张一起挪不换框、被拖的框和折叠、锁住的框不算目标。在开发版里用程序发鼠标事件走了一遍拖进、拖出、换框和撤销，截图看了提示的样子。

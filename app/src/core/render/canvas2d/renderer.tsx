@@ -167,7 +167,7 @@ export class Renderer {
     // 先渲染主场景
     this.renderStageElementsWithoutReactions(viewRectangle);
     // 交互相关的
-    this.project.sectionRenderer.renderResizePreviews();
+    this.project.sectionRenderer.renderMembershipPreviews();
     this.project.drawingControllerRenderer.renderTempDrawing();
     this.renderWarningStageObjects();
     this.renderHoverCollisionBox();
