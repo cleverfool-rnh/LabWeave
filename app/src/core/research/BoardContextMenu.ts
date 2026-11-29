@@ -42,15 +42,10 @@ export const BOARD_MENU = {
 
   align: ["alignLeft", "alignCenterVertical", "alignRight", "alignTop", "alignCenterHorizontal", "alignBottom"],
   distribute: ["alignHorizontalSpaceBetween", "alignVerticalSpaceBetween"],
-  pack: [
-    "alignLeftToRightNoSpace",
-    "alignTopToBottomNoSpace",
-    "layoutToSquare",
-    "layoutToTightSquare",
-    "layoutToTightSquareDeep",
-  ],
+  pack: ["alignLeftToRightNoSpace", "alignTopToBottomNoSpace"],
   width: ["adjustSelectedTextNodeWidthMin", "adjustSelectedTextNodeWidthAverage", "adjustSelectedTextNodeWidthMax"],
   layout: ["treeGraphAdjust", "treeReverseX", "treeReverseY", "dagGraphAdjust"],
+  arrange: ["layoutToSquare", "layoutToTightSquare", "layoutToTightSquareDeep"],
   connect: ["connectTopToBottom", "connectLeftToRight", "connectAllSelectedEntities"],
   connectMore: ["createUndirectedEdgeFromEntities", "createMTUEdgeConvex", "graftNodeToTree", "removeNodeFromTree"],
 

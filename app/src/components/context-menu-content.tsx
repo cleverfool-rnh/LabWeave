@@ -130,6 +130,11 @@ const SIMPLE_PALETTE: Color[] = [
   new Color(0, 0, 0),
 ];
 
+// 色盘横着排：一列一个色系，从上到下由浅到深（和常见软件的色板一个方向），不再是窄窄一竖条
+const PALETTE_GRID = "grid w-fit grid-flow-col grid-rows-4 gap-0.5 bg-transparent!";
+// 细边是给白色和很浅的颜色用的，不然在菜单的底色上看不出这一格
+const PALETTE_SWATCH = "size-4 rounded-[3px] border border-black/10 -outline-offset-1 dark:border-white/15";
+
 const Content = ContextMenuContent;
 const Item = ContextMenuItem;
 const Separator = ContextMenuSeparator;
@@ -418,9 +423,7 @@ export default function MyContextMenuContent() {
               </div>
             </Item>
           )}
-          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
-            {swatches(SIMPLE_PALETTE, pick, "size-4 -outline-offset-2")}
-          </Item>
+          <Item className={PALETTE_GRID}>{swatches(SIMPLE_PALETTE, pick, PALETTE_SWATCH)}</Item>
           <Item onClick={() => pick(new Color(11, 45, 14, 0), false)}>
             <SquareDashed />
             {t("colorTransparent")}
@@ -453,9 +456,7 @@ export default function MyContextMenuContent() {
             <Slash />
             {t("colorNone")}
           </Item>
-          <Item className="grid w-fit grid-cols-4 gap-0 bg-transparent!">
-            {swatches(SIMPLE_PALETTE, pick, "size-4 -outline-offset-2")}
-          </Item>
+          <Item className={PALETTE_GRID}>{swatches(SIMPLE_PALETTE, pick, PALETTE_SWATCH)}</Item>
           <Separator />
           <Item onClick={() => ColorWindow.open()}>
             <Pipette />
@@ -638,7 +639,7 @@ export default function MyContextMenuContent() {
                 commands(BOARD_MENU.pack),
                 [textNodes.length > 1 && submenu("width", "width", <MoveHorizontal />, commands(BOARD_MENU.width))],
               ),
-              submenu("layout", "layout", <Network />, commands(BOARD_MENU.layout)),
+              submenu("layout", "layout", <Network />, commands(BOARD_MENU.layout), commands(BOARD_MENU.arrange)),
               submenu("connect", "connect", <Spline />, commands(BOARD_MENU.connect), commands(BOARD_MENU.connectMore)),
             ]
           : [],

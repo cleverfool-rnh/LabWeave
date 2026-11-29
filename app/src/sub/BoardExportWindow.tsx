@@ -4,13 +4,11 @@ import { boardImageSize, renderBoardImage } from "@/core/research/BoardSnapshot"
 import { CopyEngineUtils } from "@/core/service/dataManageService/copyEngine/copyEngineUtils";
 import { createSubWindow } from "@/core/subWindowOpen";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { activeResourceTabAtom } from "@/state";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
-import { useAtom } from "jotai";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -61,17 +59,25 @@ function Choice<T extends string | number | boolean>({
   );
 }
 
-/** 把白板（整块或选中的部分）存成一张 PNG：选范围、清晰度、背景，下面写着图会有多大 */
-export default function BoardExportWindow({ scope: initialScope, onDone }: { scope: Scope; onDone: () => void }) {
-  const [tab] = useAtom(activeResourceTabAtom);
-  const project = tab instanceof Project ? tab : undefined;
+/**
+ * 把白板（整块或选中的部分）存成一张 PNG：选范围、清晰度、背景，下面写着图会有多大。
+ * 认的是打开它时的那块白板（窗口标题旁写着「作用于」），用户切到别的标签页它也还是导那一块，不会变成空窗口。
+ */
+export default function BoardExportWindow({
+  project,
+  scope: initialScope,
+  onDone,
+}: {
+  project: Project;
+  scope: Scope;
+  onDone: () => void;
+}) {
   const { t } = useTranslation("research", { keyPrefix: "exportImage" });
   const [scope, setScope] = useState<Scope>(initialScope);
   const [scale, setScale] = useState<number>(2);
   const [transparent, setTransparent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [, redraw] = useState(0);
-  if (!project) return <></>;
 
   const selected = project.stageManager.getSelectedEntities();
   const selectedOnly = scope === "selected" && selected.length > 0;
@@ -151,11 +157,12 @@ BoardExportWindow.open = (project: Project, scope?: Scope) => {
     contextTarget: "activeResourceTab",
     children: (
       <BoardExportWindow
+        project={project}
         scope={scope ?? (selectedSomething ? "selected" : "all")}
         onDone={() => void TabWorkspace.close(win.id)}
       />
     ),
-    rect: new Rectangle(new Vector(160, 140), new Vector(420, 220)),
+    rect: new Rectangle(new Vector(160, 140), new Vector(420, 250)),
     closable: true,
     closeOnEscape: true,
   });

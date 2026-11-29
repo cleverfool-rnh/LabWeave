@@ -1555,7 +1555,8 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 快捷键照系统习惯显示：Mac 上 `⌘X`、`⇧⌘Z`，别处 `Ctrl+X`；要连按几下的键不显示（`formatMenuShortcut`，在 `app/src/utils/keyDisplay.tsx`）。
 - 名字照常见软件的说法重写，放在文案的 `contextMenu.command`、`contextMenu.sub` 里，不再用快捷键设置页那套长说明；「标成…」改叫「标记为」，「加图片说明…」改叫「添加图片说明」。`zh_TW.yml` 重新生成。
 - 去掉的东西：设置里的「自定义右键菜单」页（`customization/context-menu.tsx`）、设置项 `contextMenuConfig` 和它在启动时的合并逻辑、`ResearchContextMenu.ts`。设置弹窗的「菜单」页只剩饼状菜单，页签改叫「饼状菜单」。旧的 `settings.json` 里留着的 `contextMenuConfig` 会被忽略。
-- 菜单里不再有的项：「复制图片到系统剪贴板」（单选一张图片时「复制」本来就是复制图片）。其余原版小工具都还在，收在「更多」「对齐」「连线」「颜色」几个子菜单里。
+- 菜单里不再有的项：「复制图片到系统剪贴板」（单选一张图片时「复制」本来就是复制图片）。其余原版小工具都还在，收在「更多」「对齐」「自动布局」「连线」「颜色」几个子菜单里。
+- 在开发版里截图看过以后又改了三处：颜色子菜单的色盘从窄窄一竖条（4 列 10 行）改成横排，一列一个色系、从上到下由浅到深，色块加圆角和一圈细边（白色那一格原来在白底上看不见）；「自动换行」打开时，文字本来就比默认宽度窄的节点保持现在的宽度，只有超出的才收到默认宽度去折行（原来一律设成默认宽度，短文字的节点会被撑宽、压到旁边的节点；`ttt` 快捷键不变）；「网格排列」「紧凑排列」「逐层紧凑排列」从「对齐」挪到「自动布局」，不然只选一个分组框时「对齐」里孤零零剩一项。
 - 测试：新增 `BoardContextMenu.test.ts`（每个命令都注册过、中英文都有名字、不重复；快捷键的显示写法），删掉 `ResearchContextMenu.test.ts`；`Locales.test.ts` 跟着新的文案结构改，右键菜单的名字只要求维护的三份语言文件里有。
 
 ### 126. 复制白板上的节点，能贴到别的软件里成为图片（2026-11-28）
@@ -1576,6 +1577,7 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 入口三处：顶部「文件 → 导出为图片…」（新命令 `researchExportImage`，命令面板里也有；选中了东西默认导选中的，否则整块）、右键空白处「导出白板…」、右键选中的东西「导出所选内容…」。
 - 完整菜单里原有的 `exportPngLegacy`、`exportPngSelected` 两项留着，改成开同一个窗口，名字改成「导出白板为图片…」「导出所选内容为图片…」。
 - 删掉 `ExportPngWindow.tsx`、`NewExportPngWindow.tsx` 和只给旧窗口用的 `StageExportPng` 服务。
+- 窗口认的是打开它时的那块白板（标题旁写着「作用于」）。第一版读的是「当前标签页」，窗口开着时切到 PDF 或笔记，它会变成一个空窗口；在开发版里截图时发现，已改。
 - 没动的：SVG、纯文本、Markdown、Mermaid 几种导出仍只在完整菜单里。
 - 文案：`research.exportImage.*`、`research.menu.items.researchExportImage`、`contextMenu.exportBoard`、`contextMenu.exportSelection`；`zh_TW.yml` 重新生成。
 - 测试：`native-macos-menu.test.ts` 的「文件」菜单清单加上新命令；`ResearchMenu.test.ts` 原有的「每个科研命令都在菜单和命令面板里」那条覆盖了新命令。导出窗口的样子和导出来的图要在开发版里看。
