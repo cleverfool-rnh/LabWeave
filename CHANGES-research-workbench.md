@@ -1596,3 +1596,8 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `Section.tsx`：`beginResize` 按内容范围限住每条边，`resizePreview` 只剩「会进来的」。`SectionRenderer.renderResizePreviews` 改名 `renderMembershipPreviews`，加画拖动的提示。
 - 键盘方向键、触控板两指挪动节点不变（框照旧跟着走，也不换框）；按住 Alt 拖动的「跳进跳出」不变。
 - 测试：`StageManager.test.ts` 里调范围那条改成缩到内容就停，加上拖动时框不动、松手后包住露出的部分、拖出里层归到外层、拖到画布上出组、从画布拖进空框、两个框里各一张一起挪不换框、被拖的框和折叠、锁住的框不算目标。在开发版里用程序发鼠标事件走了一遍拖进、拖出、换框和撤销，截图看了提示的样子。
+
+### 129. 0.3.0 内测版（2026-11-29）
+
+- 内容是 `main`（0.2.0 之后合进来的 Windows 测试修正、文献库工具栏）加上第 117～128 条。
+- `app/src-tauri/tauri.conf.json`：`version` 从 `0.2.0` 改成 `0.3.0`。
