@@ -10,6 +10,8 @@ const clipboard = vi.hoisted(() => ({
   image: null as { width: number; height: number; rgba: Uint8Array } | null,
 }));
 const systemPaste = vi.hoisted(() => ({ files: vi.fn(), text: vi.fn(), image: vi.fn() }));
+/** 照着选中内容画出来的图；null 表示画不出来（别的用例不关心图片，都走这个） */
+const snapshot = vi.hoisted(() => ({ png: null as Blob | null, render: vi.fn() }));
 
 vi.mock("@/core/Project", () => ({
   Project: class Project {},
@@ -70,6 +72,7 @@ vi.mock("@/core/research/FileCardFactory", () => ({
   toStoredSourcePath: (_project: unknown, sourcePath: string) => sourcePath,
 }));
 vi.mock("@/core/research/OverlapResolver", () => ({ nudgeEntitiesOutOfOverlap: vi.fn() }));
+vi.mock("@/core/research/BoardSnapshot", () => ({ renderBoardImage: snapshot.render }));
 vi.mock("@/core/research/ResearchDrop", () => ({ pasteClipboardFiles: systemPaste.files }));
 vi.mock("./copyEngineImage", () => ({
   CopyEngineImage: class CopyEngineImage {
@@ -188,6 +191,9 @@ beforeEach(() => {
   systemPaste.text.mockClear();
   systemPaste.image.mockClear();
   vi.mocked(toast.error).mockClear();
+  snapshot.png = null;
+  snapshot.render.mockReset().mockImplementation(async () => snapshot.png);
+  vi.unstubAllGlobals();
   pointerAt(400, 300);
 });
 
@@ -550,5 +556,90 @@ describe("cut", () => {
     expect(restored).toHaveLength(1);
     expect(restored[0].text).toBe("剪下来");
     expect(restored[0].collisionBox.getRectangle().location.toArray()).toEqual([0, 0]);
+  });
+});
+
+describe("copying for other apps", () => {
+  const png = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" });
+
+  /** 装一个能用的网页剪贴板接口，返回它收到的东西 */
+  function webClipboard() {
+    const written: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(public items: Record<string, unknown>) {}
+      },
+    );
+    vi.stubGlobal("navigator", {
+      clipboard: {
+        write: vi.fn(async ([item]: { items: Record<string, unknown> }[]) => {
+          await item.items["image/png"];
+          written.push(item.items);
+        }),
+      },
+    });
+    return written;
+  }
+
+  it("hands a picture of the copied nodes and their text to the web clipboard together", async () => {
+    const written = webClipboard();
+    snapshot.png = png;
+    const project = fakeProject();
+    const first = textNode(project, "一", 0, 0);
+    const second = textNode(project, "二", 200, 0);
+    textNode(project, "没选中", 400, 0);
+    first.isSelected = second.isSelected = true;
+
+    await engineOf(project).copy();
+
+    expect(snapshot.render).toHaveBeenCalledWith(project, { objects: [first, second] });
+    expect(written).toHaveLength(1);
+    expect(await written[0]["image/png"]).toBe(png);
+    expect(await (written[0]["text/plain"] as Blob).text()).toBe("一\n\n二");
+    expect(clipboard.writes).toEqual([]);
+    expect(clipboard.image).toBeNull();
+    expect(VirtualClipboard.hasData()).toBe(true);
+  });
+
+  it("falls back to the native clipboard with the picture when the web clipboard refuses", async () => {
+    webClipboard();
+    vi.mocked(navigator.clipboard.write).mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+    snapshot.png = png;
+    const project = fakeProject();
+    textNode(project, "一", 0, 0).isSelected = true;
+
+    await engineOf(project).copy();
+
+    expect(clipboard.image).not.toBeNull();
+    expect(clipboard.writes).toEqual([]);
+  });
+
+  it("still pastes the copied nodes back on a board after a picture went to the system clipboard", async () => {
+    snapshot.png = png;
+    const project = fakeProject();
+    textNode(project, "一", 0, 0).isSelected = true;
+    const engine = engineOf(project);
+
+    await engine.copy();
+    await engine.paste();
+
+    expect(stageTextNodes(project).map((node) => node.text)).toEqual(["一", "一"]);
+    expect(systemPaste.image).not.toHaveBeenCalled();
+  });
+
+  it("copy as image puts only the picture there and leaves the board's own clipboard alone", async () => {
+    const written = webClipboard();
+    snapshot.png = png;
+    const project = fakeProject();
+    const node = textNode(project, "一", 0, 0);
+    node.isSelected = true;
+
+    await engineOf(project).copyAsImage();
+
+    expect(Object.keys(written[0])).toEqual(["image/png"]);
+    expect(VirtualClipboard.hasData()).toBe(false);
+    expect(node.isSelected).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("clipboard.copiedAsImage");
   });
 });

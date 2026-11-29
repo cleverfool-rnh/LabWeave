@@ -154,6 +154,7 @@ contextMenu:
   wrapText: 自动换行
   rotateClockwise90: 向右旋转 90°
   rotateCounterClockwise90: 向左旋转 90°
+  copyAsImage: 复制为图片
   moveOutOfSection: 移出分组
   fitSectionToContent: 适应内容大小
   colorNone: 无填充
@@ -3852,6 +3853,7 @@ research:
       useOriginal: 直接引用原文件
   clipboard:
     nothingToPaste: 剪贴板里没有能贴到白板上的文字或图片
+    copiedAsImage: 已复制为图片
   workspace:
     title: 白板
     noFolder: 还没有选择研究文件夹
