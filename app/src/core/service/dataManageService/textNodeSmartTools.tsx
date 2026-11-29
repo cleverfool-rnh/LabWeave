@@ -39,6 +39,17 @@ export namespace TextNodeSmartTools {
     project.historyManager.recordStep();
   }
 
+  /** 自动换行：开着时宽度固定、文字到边折行；关掉后宽度跟着文字走。和 ttt 是同一个开关，这里把选中的一次设成一样 */
+  export function setSelectedTextNodesWrap(project: Project, wrap: boolean): void {
+    const textNodes = project.stageManager
+      .getSelectedEntities()
+      .filter((node): node is TextNode => node instanceof TextNode)
+      .filter((node) => (node.sizeAdjust === "manual") !== wrap);
+    if (textNodes.length === 0) return;
+    textNodes.forEach(toggleSizeMode);
+    project.historyManager.recordStep();
+  }
+
   export function stepSelectedTextNodesFontSize(project: Project, direction: "increase" | "decrease"): void {
     const textNodes = project.stageManager.getSelectedEntities().filter((node) => node instanceof TextNode);
     if (textNodes.length === 0) return;
@@ -80,18 +91,22 @@ export namespace TextNodeSmartTools {
    * - manual → auto：根据文本内容自动调整宽度
    */
   export function ttt(project: Project) {
-    const selectedTextNodes = project.stageManager.getSelectedEntities().filter((node) => node instanceof TextNode);
-    for (const node of selectedTextNodes) {
-      if (node.sizeAdjust === "auto") {
-        node.sizeAdjust = "manual";
-        const charWidth = Settings.textNodeManualDefaultCharWidth;
-        // FONT_SIZE = 32（一个中文字符的宽度），NODE_PADDING = 14（节点内边距）
-        const pixelWidth = charWidth * node.getFontSize() + node.getPadding() * 2;
-        node.resizeWidthTo(pixelWidth);
-      } else if (node.sizeAdjust === "manual") {
-        node.sizeAdjust = "auto";
-        node.forceAdjustSizeByText();
-      }
+    project.stageManager
+      .getSelectedEntities()
+      .filter((node) => node instanceof TextNode)
+      .forEach(toggleSizeMode);
+  }
+
+  function toggleSizeMode(node: TextNode) {
+    if (node.sizeAdjust === "auto") {
+      node.sizeAdjust = "manual";
+      const charWidth = Settings.textNodeManualDefaultCharWidth;
+      // FONT_SIZE = 32（一个中文字符的宽度），NODE_PADDING = 14（节点内边距）
+      const pixelWidth = charWidth * node.getFontSize() + node.getPadding() * 2;
+      node.resizeWidthTo(pixelWidth);
+    } else if (node.sizeAdjust === "manual") {
+      node.sizeAdjust = "auto";
+      node.forceAdjustSizeByText();
     }
   }
   /**

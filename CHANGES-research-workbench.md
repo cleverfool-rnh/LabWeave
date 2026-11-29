@@ -1542,3 +1542,18 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 拖动过程中有提示：松手后会进来的节点描上选中色，会出去的变淡、描虚线（`SectionRenderer.renderResizePreviews`，在所有节点画完以后画）。
 - 新增 `app/src/core/research/SectionMembership.ts`：`moveSelectedOutOfSection` 把选中的节点拿到外面一层，再挪到最近的空位，给右键菜单的「移出分组」用（菜单见下一条）。
 - 测试：`StageManager.test.ts` 里调范围那条改成新规则，补上缩出去、套着分组框时缩出去、右键移出三种情况。
+
+### 125. 白板右键菜单重排：只留一份，按选中的东西出项（2026-11-28）
+
+- 原来右键菜单是两层叠的：前面是我们加的常用项，后面接原版那份可以自定义的长清单。原版清单里和前面重复的被抽掉以后，图标格子只剩零散几个，成了一排歪着的图标；快捷键直接显示内部写法（`M-x`、`S-insert`、`t t t`）；名字是原版的行话（「删除选中的舞台物体」「将选中的实体打包到分组框中」「ruá成一个」）。
+- 现在只有一份固定的菜单（`app/src/components/context-menu-content.tsx` 整份重写，各段有哪些命令列在新增的 `app/src/core/research/BoardContextMenu.ts`）：
+  - 空白处：粘贴、全选／新建文本、新建连接点／撤销、重做（画笔模式下多一项画笔颜色）。
+  - 选中东西：剪切、复制、粘贴、删除／选中的东西自己的项（文件卡片、文字、图片、分组框、链接和引用块、连线、无向连线各一段，没选中那一类就没有那一段）／标记为、标签、颜色／对齐、自动布局、连线／创建分组、移出分组／更多。
+  - 每个命令只在它自己的出现条件成立时显示，一段里一项都不出现就连分隔线一起略掉。图标格子全部换成带名字的菜单项和子菜单。
+- 文字那一段：字号一行不变；左、中、右对齐从三行勾选项改成一行三个按钮（文本对齐）；加粗、自动换行是开关项，开着时右边打勾；边框收进子菜单。自动换行原来叫「切换换行模式」，每个节点各切各的，现在选中的一起开或一起关（`TextNodeSmartTools.setSelectedTextNodesWrap`）。
+- 分组框那一段加「适应内容大小」（手动调过范围的才出现）；分组那一段加「移出分组」（见上一条）。
+- 快捷键照系统习惯显示：Mac 上 `⌘X`、`⇧⌘Z`，别处 `Ctrl+X`；要连按几下的键不显示（`formatMenuShortcut`，在 `app/src/utils/keyDisplay.tsx`）。
+- 名字照常见软件的说法重写，放在文案的 `contextMenu.command`、`contextMenu.sub` 里，不再用快捷键设置页那套长说明；「标成…」改叫「标记为」，「加图片说明…」改叫「添加图片说明」。`zh_TW.yml` 重新生成。
+- 去掉的东西：设置里的「自定义右键菜单」页（`customization/context-menu.tsx`）、设置项 `contextMenuConfig` 和它在启动时的合并逻辑、`ResearchContextMenu.ts`。设置弹窗的「菜单」页只剩饼状菜单，页签改叫「饼状菜单」。旧的 `settings.json` 里留着的 `contextMenuConfig` 会被忽略。
+- 菜单里不再有的项：「复制图片到系统剪贴板」（单选一张图片时「复制」本来就是复制图片）。其余原版小工具都还在，收在「更多」「对齐」「连线」「颜色」几个子菜单里。
+- 测试：新增 `BoardContextMenu.test.ts`（每个命令都注册过、中英文都有名字、不重复；快捷键的显示写法），删掉 `ResearchContextMenu.test.ts`；`Locales.test.ts` 跟着新的文案结构改，右键菜单的名字只要求维护的三份语言文件里有。

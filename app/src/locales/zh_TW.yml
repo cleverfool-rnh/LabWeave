@@ -145,36 +145,140 @@ globalMenu:
     test: 測試功能
 
 contextMenu:
-  alignObjects: 對齊與分佈
-  alignSelectionHint: 選擇至少兩個卡片後可用
-  createTextNode: 創建文本節點
-  createConnectPoint: 創建質點
-  packToSection: 打包為框
-  createMTUEdgeLine: 創建無向邊
-  createMTUEdgeConvex: 創建凸包
-  convertToSection: 轉換為框
-  toggleSectionCollapse: 切換摺疊狀態
-  changeColor: 更改顏色
-  resetColor: 重置
-  switchMTUEdgeArrow: 切換箭頭形態
-  mtuEdgeArrowOuter: 箭頭外向
-  mtuEdgeArrowInner: 箭頭內向
-  mtuEdgeArrowNone: 關閉箭頭顯示
-  switchMTUEdgeRenderType: 切換渲染形態
-  convertToDirectedEdge: 轉換為有向邊
-  editUrlNodeLink: 編輯URL節點的鏈接
-  textAlignLeft: 靠左對齊
-  textAlignCenter: 居中對齊
-  textAlignRight: 靠右對齊
+  editUrlNodeLink: 編輯鏈接
+  textAlignLeft: 左對齊
+  textAlignCenter: 居中
+  textAlignRight: 右對齊
   fontSize: 字號
   fontSizeList: 常用字號
   increaseFontSize: 增大字號
   decreaseFontSize: 減小字號
+  textAlign: 文本對齊
   toggleBold: 加粗
-  rotateClockwise90: 向右轉 90°
-  rotateCounterClockwise90: 向左轉 90°
+  wrapText: 自動換行
+  rotateClockwise90: 向右旋轉 90°
+  rotateCounterClockwise90: 向左旋轉 90°
+  moveOutOfSection: 移出分組
+  fitSectionToContent: 適應內容大小
+  colorNone: 無填充
+  colorTransparent: 透明填充
+  colorMore: 更多顏色…
+  colorUsage: 白板用色…
   confirm: 確定
   cancel: 取消
+  sub:
+    border: 邊框
+    lineStyle: 線型
+    arrow: 箭頭
+    sourceAnchor: 起點位置
+    targetAnchor: 終點位置
+    color: 顏色
+    colorAdjust: 亮度與色相
+    penColor: 畫筆顏色
+    align: 對齊
+    width: 統一寬度
+    layout: 自動佈局
+    connect: 連線
+    more: 更多
+  command:
+    cut: 剪切
+    copy: 複製
+    paste: 粘貼
+    deleteSelectedStageObjects: 刪除
+    selectAll: 全選
+    undo: 撤銷
+    redo: 重做
+    createTextNodeFromMouseLocation: 新建文本
+    createConnectPointFromMouseLocation: 新建連接點
+    changeTagBySelected: 添加或移除標籤
+    packEntityToSection: 創建分組
+    setTextNodeBorderSolid: 實線
+    setTextNodeBorderDashed: 虛線
+    setTextNodeBorderNone: 無邊框
+    folderSection: 摺疊或展開
+    toggleSectionLock: 鎖定或解鎖
+    setSectionBorderSolid: 實線
+    setSectionBorderDashed: 虛線
+    setSectionBorderNone: 無邊框
+    editUrlNodeLink: 編輯鏈接…
+    refreshReferenceBlockNode: 刷新引用塊
+    goToReferenceBlockSource: 跳轉到來源
+    setSelectedEdgesToSolid: 實線
+    setSelectedEdgesToDashed: 虛線
+    setSelectedEdgesToDouble: 雙實線
+    setSelectedEdgesArrowDefault: 默認箭頭
+    setSelectedEdgesArrowHollowTriangle: 空心三角
+    setSelectedEdgesArrowFilledTriangle: 實心三角
+    setSelectedEdgesArrowHollowDiamond: 空心菱形
+    setSelectedEdgesArrowFilledDiamond: 實心菱形
+    setSelectedEdgeSourceConnectLocationUp: 頂部
+    setSelectedEdgeSourceConnectLocationDown: 底部
+    setSelectedEdgeSourceConnectLocationLeft: 左側
+    setSelectedEdgeSourceConnectLocationRight: 右側
+    setSelectedEdgeSourceConnectLocationCenter: 中心
+    setSelectedEdgeTargetConnectLocationUp: 頂部
+    setSelectedEdgeTargetConnectLocationDown: 底部
+    setSelectedEdgeTargetConnectLocationLeft: 左側
+    setSelectedEdgeTargetConnectLocationRight: 右側
+    setSelectedEdgeTargetConnectLocationCenter: 中心
+    straightenSelectedEdges: 拉直連線
+    switchEdgeToUndirectedEdge: 轉換為無向連線
+    switchEdgeToArcEdge: 轉換為弧線
+    setMTUEdgeArrowOuter: 箭頭向外
+    setMTUEdgeArrowInner: 箭頭向內
+    setMTUEdgeArrowNone: 無箭頭
+    switchMTUEdgeRenderType: 切換顯示方式
+    resetMTUEdgeEndpointLocations: 重置端點位置
+    switchUndirectedEdgeToEdge: 轉換為有向連線
+    alignLeft: 左對齊
+    alignCenterVertical: 水平居中
+    alignRight: 右對齊
+    alignTop: 頂端對齊
+    alignCenterHorizontal: 垂直居中
+    alignBottom: 底端對齊
+    alignHorizontalSpaceBetween: 橫向分佈
+    alignVerticalSpaceBetween: 縱向分佈
+    alignLeftToRightNoSpace: 橫向緊密排列
+    alignTopToBottomNoSpace: 縱向緊密排列
+    layoutToSquare: 網格排列
+    layoutToTightSquare: 緊湊排列
+    layoutToTightSquareDeep: 逐層緊湊排列
+    adjustSelectedTextNodeWidthMin: 與最窄的一致
+    adjustSelectedTextNodeWidthAverage: 取平均寬度
+    adjustSelectedTextNodeWidthMax: 與最寬的一致
+    treeGraphAdjust: 樹形佈局
+    treeReverseX: 水平翻轉
+    treeReverseY: 垂直翻轉
+    dagGraphAdjust: 層次佈局
+    connectTopToBottom: 自上而下依次連接
+    connectLeftToRight: 自左向右依次連接
+    connectAllSelectedEntities: 全部相互連接
+    createUndirectedEdgeFromEntities: 創建無向連線
+    createMTUEdgeConvex: 創建包圍線
+    graftNodeToTree: 插入到連線中
+    removeNodeFromTree: 從連線中移除
+    increaseBrightness: 提高亮度
+    decreaseBrightness: 降低亮度
+    changeColorHueUp: 增大色相
+    changeColorHueDown: 減小色相
+    changeColorHueMajorUp: 大幅增大色相
+    changeColorHueMajorDown: 大幅減小色相
+    mergeTextNodes: 合併為一個節點
+    splitTextNodes: 拆分為多個節點
+    swapTextAndDetails: 交換文本與詳細信息
+    removeFirstCharFromSelectedTextNodes: 刪除首字符
+    removeLastCharFromSelectedTextNodes: 刪除末字符
+    createTwinTextNode: 創建孿生節點
+    openTextNodeByContentExternal: 作為鏈接或路徑打開
+    textNodeToSection: 轉換為分組框
+    textNodeTreeToSection: 樹轉換為嵌套分組
+    textNodeTreeToSectionNoDeep: 樹轉換為單層分組
+    changeTextNodeToReferenceBlock: 轉換為引用塊
+    setSelectedImageAsBackground: 設為背景圖片
+    unsetSelectedImageAsBackground: 取消背景圖片
+    compressImage: 壓縮圖片
+    swapSelectedImageRedBlueChannels: 互換紅藍通道
+    saveSelectedImagesToProjectDirectory: 另存到白板所在文件夾
 
 settings:
   title: 設置
@@ -3670,8 +3774,8 @@ research:
     thumbnailFailed: "縮略圖沒做出來：{{error}}"
     targetClosed: 要放卡片的白板已經關掉了，{{count}} 張卡片沒有放上去，請重新拖一次
     caption:
-      menu: 加圖片說明…
-      editMenu: 改圖片說明…
+      menu: 添加圖片說明
+      editMenu: 編輯圖片說明
       title: 圖片說明
   drop:
     title: 放到白板上
@@ -3807,7 +3911,7 @@ research:
   activityLog:
     failed: "活動記錄沒寫成，稍後會再試：{{error}}"
     mark:
-      menu: 標成…
+      menu: 標記為
       progress: 進展
       problem: 問題
       idea: 想法
@@ -4063,7 +4167,7 @@ research:
     tabs:
       settings: 設置
       keybinds: 快捷鍵
-      menus: 菜單
+      menus: 餅狀菜單
       about: 關於
     close: 關閉 (Esc)
     searchPlaceholder: 搜索設置
@@ -4169,9 +4273,6 @@ research:
       login: 在終端中登錄
       choosePath: 指定位置…
       clearPath: 改回自動查找
-    menus:
-      contextMenu: 右鍵菜單
-      pieMenu: 餅狀菜單
     resetToDefault: 恢復默認
     showKey: 顯示密鑰
     hideKey: 隱藏密鑰

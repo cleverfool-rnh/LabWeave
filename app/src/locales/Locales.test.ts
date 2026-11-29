@@ -28,8 +28,8 @@ describe("application locale resources", () => {
       expect(locale.research?.rename?.[key], `${name}: research.rename.${key}`).toBeTypeOf("string");
     }
     expect(locale.keyBinds.straightenSelectedEdges.title).toBeTypeOf("string");
-    expect(locale.contextMenu.alignObjects).toBeTypeOf("string");
-    expect(locale.contextMenu.alignSelectionHint).toBeTypeOf("string");
+    expect(locale.contextMenu.sub.align).toBeTypeOf("string");
+    expect(locale.contextMenu.command.alignLeft).toBeTypeOf("string");
     for (const key of [
       "open",
       "reveal",
