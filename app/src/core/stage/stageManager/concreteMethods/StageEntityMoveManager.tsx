@@ -116,7 +116,8 @@ export class EntityMoveManager {
     // 让自己移动
     entity.move(delta);
 
-    if (isAutoAdjustSection) {
+    // 鼠标拖动时分组框定住不动（SectionMembership.holdSections），松手后再统一调整
+    if (isAutoAdjustSection && this.project.sectionMoveDepth === 0) {
       let current = entity.parentSection;
       while (current) {
         current.adjustLocationAndSize();

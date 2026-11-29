@@ -25,7 +25,15 @@ vi.mock("@/core/research/OverlapResolver", () => ({ nudgeEntitiesOutOfOverlap: v
 
 import { StageManager } from "./StageManager";
 import { nudgeEntitiesOutOfOverlap } from "@/core/research/OverlapResolver";
-import { moveSelectedOutOfSection, selectedEntitiesInSection } from "@/core/research/SectionMembership";
+import {
+  applyDrop,
+  dropAncestors,
+  findDropSection,
+  holdSections,
+  moveSelectedOutOfSection,
+  planDrop,
+  selectedEntitiesInSection,
+} from "@/core/research/SectionMembership";
 import type { Project } from "@/core/Project";
 import { ControllerSectionEditClass } from "@/core/service/controlService/controller/concrete/ControllerSectionEdit";
 import { SectionInOutManager } from "./concreteMethods/StageSectionInOutManager";
@@ -166,12 +174,24 @@ describe("StageManager.updateReferences", () => {
     expect(node.sectionDepth).toBe(1);
   });
 
-  it("resizes a section only from its handles, takes in new siblings, and leaves nodes and edges alone", () => {
+  it("resizes a section from its handles without pushing nodes out, and moves dragged nodes in and out on drop", () => {
     const setCursorName = vi.fn();
     const project = {
       stage: [],
+      sectionMoveDepth: 0,
       camera: { currentScale: 1 },
-      sectionMethods: { isEntityCoveredByBigTitleSection: () => false },
+      effects: { addMoveShadow: vi.fn() },
+      sectionCollisionSolver: { solveOverlaps: vi.fn() },
+      sectionMethods: {
+        isEntityCoveredByBigTitleSection: () => false,
+        getOutermostLockedAncestorSection: (entity: Entity) => {
+          let found: Section | null = null;
+          for (let parent = entity.parentSection; parent; parent = parent.parentSection) {
+            if (parent.locked) found = parent;
+          }
+          return found;
+        },
+      },
       renderer: { transformView2World: (point: Vector) => point },
       historyManager: { recordStep: vi.fn() },
       controller: { setCursorName, camera: { isPreGrabbingWhenSpace: false } },
@@ -223,7 +243,7 @@ describe("StageManager.updateReferences", () => {
     controller.mousemove(release);
     // 松手前只是提示谁会进来，归属还没变
     expect(group.children).toEqual([original]);
-    expect(group.resizePreview).toEqual({ joining: [added], leaving: [] });
+    expect(group.resizePreview).toEqual({ joining: [added] });
     controller.mouseup(release);
     expect(group.resizePreview).toBeNull();
     expect(project.historyManager.recordStep).toHaveBeenCalledOnce();
@@ -242,14 +262,16 @@ describe("StageManager.updateReferences", () => {
     expect(reopened.rectangle).toEqual(group.rectangle);
     expect(reopened.children.map((child) => child.collisionBox.getRectangle())).toEqual(positions.slice(0, 2));
 
-    // 往回缩，但没越过 added 的中心：谁也不出去，框弹回正好包住内容（四周留白 30），内容不动
+    // 往里缩过 added 的中心：框停在正好包住内容的地方（四周留白 30），谁也不出去，回到自动贴合
     const fitted = Rectangle.fromEdges(start.left, start.top, added.rectangle.right + 30, start.bottom);
     const rightHandleOf = (rect: Rectangle) => new Vector(rect.right, rect.center.y);
     const shrink = group.beginResize({ x: 1, y: 0 }, rightHandleOf(group.rectangle))!;
-    shrink.update(new Vector(added.rectangle.center.x + 5, start.center.y));
-    expect(group.resizePreview).toEqual({ joining: [], leaving: [] });
+    shrink.update(new Vector(added.rectangle.center.x - 5, start.center.y));
+    expect(group.rectangle).toEqual(fitted);
+    expect(group.resizePreview).toEqual({ joining: [] });
     expect(shrink.finish()).toBe(true);
     expect(group.rectangle).toEqual(fitted);
+    expect(group.hasManualBounds).toBe(false);
     expect(group.children).toEqual([original, added]);
     expect(nodes.map((node) => node.rectangle)).toEqual(positions);
     // 再拖大一次，然后双击小方块：丢掉手动调的范围，回到正好包住内容
@@ -259,36 +281,53 @@ describe("StageManager.updateReferences", () => {
     expect(group.rectangle.bottom).toBe(fitted.bottom + 200);
     controller.mouseDoubleClick(pointer(group.rectangle.right, group.rectangle.bottom));
     expect(group.rectangle).toEqual(fitted);
-    // 缩过 added 的中心：它出组，留在原地；框停在松手的位置，分组框自己还在
-    const letGo = group.beginResize({ x: 1, y: 0 }, rightHandleOf(fitted))!;
-    letGo.update(new Vector(added.rectangle.center.x - 5, start.center.y));
-    expect(group.resizePreview).toEqual({ joining: [], leaving: [added] });
-    expect(letGo.finish()).toBe(true);
-    expect(group.children).toEqual([original]);
-    expect(added.parentSection).toBeNull();
-    expect(project.stage).toContain(group);
-    expect(group.rectangle).toEqual(
-      Rectangle.fromEdges(start.left, start.top, added.rectangle.center.x - 5, start.bottom),
-    );
-    expect(nodes.map((node) => node.rectangle)).toEqual(positions);
-    controller.mouseDoubleClick(pointer(group.rectangle.right, group.rectangle.bottom));
-    expect(group.rectangle).toEqual(start);
 
-    // 套在别的分组框里时，缩出去的节点落到外面那一层
+    // 拖动节点：拖动中框定住不动，松手时按被拖着的那个点落在哪个框里换框
     const kept = nodeAt(1000);
     const moved = nodeAt(1200);
+    const far = nodeAt(1600);
     const inner = new Section(project, { children: [kept, moved] });
-    const outer = new Section(project, { children: [inner] });
-    project.stage.push(kept, moved, inner, outer);
+    const outer = new Section(project, { children: [inner, far] });
+    project.stage.push(kept, moved, far, inner, outer);
     project.stageManager.updateReferences();
-    inner.isSelected = true;
-    const narrow = inner.beginResize({ x: 1, y: 0 }, rightHandleOf(inner.rectangle))!;
-    narrow.update(new Vector(moved.rectangle.center.x - 5, inner.rectangle.center.y));
-    expect(narrow.finish()).toBe(true);
-    expect(inner.children).toEqual([kept]);
+    const innerBefore = inner.rectangle;
+    const outerBefore = outer.rectangle;
+    let grab = moved.rectangle.center;
+    const pressedIn = findDropSection(project, [moved], grab);
+    expect(pressedIn).toBe(inner);
+    const dragTo = (point: Vector) => {
+      holdSections(project, () => moved.move(point.subtract(grab)));
+      grab = point;
+    };
+    // 往外挪一点、还在框里：拖动中框不跟着撑大，松手后才把露出框边的部分包住。另一个框里一起选中的卡片不会被拽进来
+    dragTo(grab.add(new Vector(40, 0)));
+    expect(inner.rectangle).toEqual(innerBefore);
+    expect(outer.rectangle).toEqual(outerBefore);
+    expect(moved.rectangle.right).toBeGreaterThan(innerBefore.right);
+    expect(planDrop(project, [moved, original], pressedIn, grab)).toEqual({ target: inner, moving: [] });
+    applyDrop(project, [moved], planDrop(project, [moved], pressedIn, grab));
+    expect(moved.parentSection).toBe(inner);
+    expect(inner.rectangle.right).toBe(moved.rectangle.right + 30);
+    expect(original.parentSection).toBe(group);
+    // 拖出里层的框、还在外层的框里：归到外层，里层的框缩回去
+    dragTo(new Vector(1500, grab.y));
+    const toOuter = planDrop(project, [moved], pressedIn, grab);
+    expect(toOuter).toEqual({ target: outer, moving: [moved] });
+    expect(dropAncestors(toOuter)).toEqual(new Set([outer]));
+    applyDrop(project, [moved], toOuter);
     expect(moved.parentSection).toBe(outer);
-    expect(outer.children).toEqual([inner, moved]);
-    inner.isSelected = false;
+    expect(outer.children).toEqual([inner, far, moved]);
+    expect(inner.rectangle.right).toBe(kept.rectangle.right + 30);
+    // 拖到所有框外面：出组，放在画布上
+    const pressedInOuter = findDropSection(project, [moved], grab);
+    expect(pressedInOuter).toBe(outer);
+    dragTo(new Vector(3000, grab.y));
+    const toCanvas = planDrop(project, [moved], pressedInOuter, grab);
+    expect(toCanvas).toEqual({ target: null, moving: [moved] });
+    expect(dropAncestors(toCanvas)).toEqual(new Set());
+    applyDrop(project, [moved], toCanvas);
+    expect(moved.parentSection).toBeNull();
+    expect(outer.children).toEqual([inner, far]);
 
     // 右键「移出分组」：选中的节点落到外面一层并挪到空位，空了的分组框还留着；选中的分组框自己不算
     kept.isSelected = true;
@@ -302,6 +341,23 @@ describe("StageManager.updateReferences", () => {
     expect(project.historyManager.recordStep).toHaveBeenCalledOnce();
     kept.isSelected = false;
     expect(moveSelectedOutOfSection(project)).toBe(false);
+
+    // 从画布拖进空了的框：进组，框松手后撑大包住它。被拖着走的框、折叠的框不算，锁住的框算它外面那一层
+    const intoInner = inner.rectangle.center;
+    expect(findDropSection(project, [inner], intoInner)).toBe(outer);
+    inner.isCollapsed = true;
+    expect(findDropSection(project, [moved], intoInner)).toBe(outer);
+    inner.isCollapsed = false;
+    inner.locked = true;
+    expect(findDropSection(project, [moved], intoInner)).toBe(outer);
+    inner.locked = false;
+    dragTo(intoInner);
+    const join = planDrop(project, [moved], null, grab);
+    expect(join).toEqual({ target: inner, moving: [moved] });
+    expect(dropAncestors(join)).toEqual(new Set([inner, outer]));
+    applyDrop(project, [moved], join);
+    expect(moved.parentSection).toBe(inner);
+    expect(inner.rectangle.right).toBe(moved.rectangle.right + 30);
 
     expect(group.findResizeHandle(group.rectangle.center)).toBeNull();
     expect(group.beginResize({ x: -1, y: -1 }, group.rectangle.leftTop)!.finish()).toBe(false);

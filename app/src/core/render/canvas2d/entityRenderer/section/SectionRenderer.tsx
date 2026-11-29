@@ -250,12 +250,14 @@ export class SectionRenderer {
   // }
 
   /**
-   * 拖小方块调范围时的提示：松手后会进来的节点描上选中色，会出去的盖一层底色变淡、描虚线。
+   * 松手后谁会换分组框的提示。拖小方块拉大时，会进来的节点描上选中色；
+   * 拖动节点时，要进的分组框描上选中色，要拖出到画布上的节点盖一层底色变淡、描虚线。
    * 要盖在节点上面，所以不在 render 里画，由渲染器在画完所有节点以后调。
    */
-  renderResizePreviews(): void {
+  renderMembershipPreviews(): void {
     const style = this.project.stageStyleManager.currentStyle;
-    const radius = Renderer.NODE_ROUNDED_RADIUS * this.project.camera.currentScale;
+    const scale = this.project.camera.currentScale;
+    const radius = Renderer.NODE_ROUNDED_RADIUS * scale;
     for (const section of this.project.stageManager.getSections()) {
       if (!section.resizePreview) continue;
       for (const entity of section.resizePreview.joining) {
@@ -267,16 +269,28 @@ export class SectionRenderer {
           radius,
         );
       }
-      for (const entity of section.resizePreview.leaving) {
-        this.project.shapeRenderer.renderDashedRect(
-          this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle()),
-          style.Background.toNewAlpha(0.6),
-          style.StageObjectBorder.toNewAlpha(0.5),
-          1.5,
-          radius,
-          4,
-        );
-      }
+    }
+    const drop = this.project.controller.entityClickSelectAndMove.dropPreview;
+    if (!drop?.moving.length) return;
+    if (drop.target) {
+      this.project.shapeRenderer.renderRect(
+        this.project.renderer.transformWorld2View(drop.target.rectangle.expandFromCenter(4)),
+        style.CollideBoxSelected.toNewAlpha(0.05),
+        style.CollideBoxSelected,
+        2.5,
+        Renderer.NODE_ROUNDED_RADIUS + 4 * scale,
+      );
+      return;
+    }
+    for (const entity of drop.moving) {
+      this.project.shapeRenderer.renderDashedRect(
+        this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle()),
+        style.Background.toNewAlpha(0.6),
+        style.StageObjectBorder.toNewAlpha(0.5),
+        1.5,
+        radius,
+        4,
+      );
     }
   }
 

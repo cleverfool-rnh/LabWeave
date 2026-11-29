@@ -33,8 +33,8 @@ export class Section extends ConnectableEntity {
   private _collisionBoxNormal: CollisionBox;
   @serializable
   private manualBounds?: Rectangle;
-  /** 正在拖小方块调范围时，松手后会进来和会出去的节点，画面上用来提示。不存盘 */
-  resizePreview: { joining: Entity[]; leaving: Entity[] } | null = null;
+  /** 正在拖小方块调范围时，松手后会进来的节点，画面上用来提示。不存盘 */
+  resizePreview: { joining: Entity[] } | null = null;
 
   public get isEditingTitle() {
     return this._isEditingTitle;
@@ -282,8 +282,9 @@ export class Section extends ConnectableEntity {
   }
 
   /**
-   * 开始拖一个小方块调范围。框跟着鼠标走，里面的内容不动；松手时按中心点定归属：
-   * 中心被圈进来的节点进组，中心落到框外的出组，然后框再撑到不切着留下的节点为止。
+   * 开始拖一个小方块调范围。框跟着鼠标走，里面的内容不动。
+   * 往里缩到正好包住内容就停住，不会把节点缩出去（拿出去靠直接拖出框）；
+   * 往外拉时，中心被圈进来的节点松手后进组。
    * @param point 按下的位置
    */
   beginResize(handle: SectionResizeHandle, point: Vector) {
@@ -294,46 +295,46 @@ export class Section extends ConnectableEntity {
       Math.min(start.width, Math.max(getTextSize(this.text, Renderer.FONT_SIZE).x + Renderer.NODE_PADDING * 2, 100)),
       Math.min(start.height, titleBarHeight + 50),
     );
+    // 每条边最多缩到哪里
+    const limit: { left: number; top: number; right: number; bottom: number } = this.children.length
+      ? this.getContentBounds()
+      : {
+          left: start.right - smallest.x,
+          top: start.bottom - smallest.y,
+          right: start.left + smallest.x,
+          bottom: start.top + smallest.y,
+        };
     const centerOf = (entity: Entity) => entity.collisionBox.getRectangle().center;
     let dragged = start;
-    const changes = () => ({
-      // 开始拖之前中心就在框里的不算：那是原本就叠在框上、没有归进来的东西
-      joining: (this.parentSection?.children ?? this.project.stageManager.getTopLevelEntities()).filter(
+    // 开始拖之前中心就在框里的不算：那是原本就叠在框上、没有归进来的东西
+    const joining = () =>
+      (this.parentSection?.children ?? this.project.stageManager.getTopLevelEntities()).filter(
         (entity) =>
           entity !== this &&
           !(entity instanceof ImageNode && entity.isBackground) &&
           dragged.isPointIn(centerOf(entity)) &&
           !start.isPointIn(centerOf(entity)),
-      ),
-      leaving: this.children.filter((child) => !dragged.isPointIn(centerOf(child))),
-    });
+      );
     return {
       update: (location: Vector) => {
         const delta = location.subtract(point);
         dragged = Rectangle.fromEdges(
-          handle.x < 0 ? Math.min(start.left + delta.x, start.right - smallest.x) : start.left,
-          handle.y < 0 ? Math.min(start.top + delta.y, start.bottom - smallest.y) : start.top,
-          handle.x > 0 ? Math.max(start.right + delta.x, start.left + smallest.x) : start.right,
-          handle.y > 0 ? Math.max(start.bottom + delta.y, start.top + smallest.y) : start.bottom,
+          handle.x < 0 ? Math.min(start.left + delta.x, limit.left) : start.left,
+          handle.y < 0 ? Math.min(start.top + delta.y, limit.top) : start.top,
+          handle.x > 0 ? Math.max(start.right + delta.x, limit.right) : start.right,
+          handle.y > 0 ? Math.max(start.bottom + delta.y, limit.bottom) : start.bottom,
         );
         this.setBounds(dragged);
-        this.resizePreview = changes();
+        this.resizePreview = { joining: joining() };
       },
       finish: () => {
         this.resizePreview = null;
         if (dragged.size.equals(start.size) && dragged.location.equals(start.location)) return false;
         if (!this.project.stage.includes(this)) return false;
-        const { joining, leaving } = changes();
-        const inOut = this.project.sectionInOutManager;
-        const outer = this.parentSection;
-        for (const entity of leaving) {
-          // 出去的节点落到外面一层。不用 goOutSection：它在框空了以后会把分组框变成文本节点
-          if (outer) inOut.attachEntityToSection(entity, outer);
-          else inOut.entityDropParent(entity, false);
-        }
-        for (const entity of joining) inOut.attachEntityToSection(entity, this);
-        if (joining.length || leaving.length) this.project.stageManager.updateReferences();
-        // 缩到内容以内又没有节点出去，等于想让框贴着内容：回到自动贴合，以后内容少了框还会跟着缩
+        const joined = joining();
+        for (const entity of joined) this.project.sectionInOutManager.attachEntityToSection(entity, this);
+        if (joined.length) this.project.stageManager.updateReferences();
+        // 缩到正好包住内容，等于想让框贴着内容：回到自动贴合，以后内容少了框还会跟着缩
         const fitted = this.getContentBounds();
         const settled = Rectangle.getBoundingRectangle([dragged, fitted]);
         this.manualBounds =
@@ -341,7 +342,7 @@ export class Section extends ConnectableEntity {
             ? undefined
             : dragged;
         this.adjustLocationAndSize();
-        for (let parent = outer; parent; parent = parent.parentSection) parent.adjustLocationAndSize();
+        for (let parent = this.parentSection; parent; parent = parent.parentSection) parent.adjustLocationAndSize();
         return true;
       },
     };

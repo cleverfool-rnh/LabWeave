@@ -138,14 +138,15 @@ interface Obstacle {
 /**
  * 每个最外层实体要避开的是：不在这一组里（含这一组 Section 的子孙）、也不是它自己祖先框的所有占地方的实体。
  * 框里的卡片不避自己所在的框，但要避同框的其他卡片和框外的东西。
+ * ignored 里的也不避：拖动中要进的那个框，松手后才成为父框。
  */
-function buildOverlapProblem(project: Project, entities: readonly Entity[]) {
+function buildOverlapProblem(project: Project, entities: readonly Entity[], ignored?: ReadonlySet<Entity>) {
   const roots = outermostEntities(entities);
   const group = new Set<Entity>();
   for (const root of roots) collectSubtree(root, group);
   const others: Obstacle[] = project.stageManager
     .getEntities()
-    .filter((entity) => !group.has(entity) && occupiesSpace(entity))
+    .filter((entity) => !group.has(entity) && !ignored?.has(entity) && occupiesSpace(entity))
     .map((entity) => ({ entity, box: boxOf(entity) }));
   const moving: Box[] = [];
   const obstacles: Obstacle[][] = [];
@@ -160,8 +161,12 @@ function buildOverlapProblem(project: Project, entities: readonly Entity[]) {
 }
 
 /** 这一组实体此刻压住了哪些别的实体（只比外接矩形），拖动时用来描红提示 */
-export function findOverlappedEntities(project: Project, entities: readonly Entity[]): Set<Entity> {
-  const { moving, obstacles } = buildOverlapProblem(project, entities);
+export function findOverlappedEntities(
+  project: Project,
+  entities: readonly Entity[],
+  ignored?: ReadonlySet<Entity>,
+): Set<Entity> {
+  const { moving, obstacles } = buildOverlapProblem(project, entities, ignored);
   const result = new Set<Entity>();
   moving.forEach((box, index) => {
     for (const other of obstacles[index]) {
@@ -259,8 +264,14 @@ export function findAlignedPlacement(
   return findNudgeOffset(moving, obstacles);
 }
 
-export function planDragPlacement(project: Project, entities: readonly Entity[], align: boolean, grid: boolean) {
-  const { roots, moving, obstacles } = buildOverlapProblem(project, entities);
+export function planDragPlacement(
+  project: Project,
+  entities: readonly Entity[],
+  align: boolean,
+  grid: boolean,
+  ignored?: ReadonlySet<Entity>,
+) {
+  const { roots, moving, obstacles } = buildOverlapProblem(project, entities, ignored);
   const offset = findAlignedPlacement(
     moving,
     obstacles.map((items) => items.map((item) => item.box)),
