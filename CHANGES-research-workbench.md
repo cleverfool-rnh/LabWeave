@@ -1568,3 +1568,14 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 右键菜单加「复制为图片」（`copyEngine.copyAsImage`）：只放图片，不动软件自己的剪贴板，之后在白板里粘贴，贴上来的也是这张图。
 - 文案：`contextMenu.copyAsImage`、`research.clipboard.copiedAsImage`；`zh_TW.yml` 重新生成。
 - 测试：新增 `BoardSnapshot.test.ts`（尺寸、只画给定对象、画完把画布镜头和选中状态还原、出错也还原）；`copyEngine.test.ts` 加四条（图片和文字一起交给网页剪贴板、被拒绝时退回原生接口、放过图片以后贴回白板仍是节点、复制为图片）。网页剪贴板接口在真的 WebView 里放不放行，测试环境验不了，要手测。
+
+### 127. 白板导出为图片：补上入口，合成一个窗口（2026-11-28）
+
+- 原来默认界面上没有任何导出入口，要在设置里打开「显示完整菜单」才看得到「文件 → 导出」。PNG 有新旧两个窗口：旧的只能导整块（一块一块挪镜头截屏再拼），新的只能导选中的（借截图函数，固定等 1 秒）。
+- 新增 `app/src/sub/BoardExportWindow.tsx`：一个窗口，选范围（整块白板、所选内容）、清晰度（1×、2×、3×）、背景（白板底色、透明），下面写着图会有多大，超过最长边 8192 像素时自动缩小并说明。出图用上一条的 `renderBoardImage`，不画网格和选中框。存到哪里由系统的保存对话框选，默认文件名是白板的名字。
+- 入口三处：顶部「文件 → 导出为图片…」（新命令 `researchExportImage`，命令面板里也有；选中了东西默认导选中的，否则整块）、右键空白处「导出白板…」、右键选中的东西「导出所选内容…」。
+- 完整菜单里原有的 `exportPngLegacy`、`exportPngSelected` 两项留着，改成开同一个窗口，名字改成「导出白板为图片…」「导出所选内容为图片…」。
+- 删掉 `ExportPngWindow.tsx`、`NewExportPngWindow.tsx` 和只给旧窗口用的 `StageExportPng` 服务。
+- 没动的：SVG、纯文本、Markdown、Mermaid 几种导出仍只在完整菜单里。
+- 文案：`research.exportImage.*`、`research.menu.items.researchExportImage`、`contextMenu.exportBoard`、`contextMenu.exportSelection`；`zh_TW.yml` 重新生成。
+- 测试：`native-macos-menu.test.ts` 的「文件」菜单清单加上新命令；`ResearchMenu.test.ts` 原有的「每个科研命令都在菜单和命令面板里」那条覆盖了新命令。导出窗口的样子和导出来的图要在开发版里看。

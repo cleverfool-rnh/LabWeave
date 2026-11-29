@@ -18,6 +18,7 @@ export const RESEARCH_GLOBAL_MENU: GlobalMenuNode[] = [
       { type: "item", id: "researchChooseFolder", icon: "FolderOpen" },
       { type: "separator", id: "sep-research-file-1" },
       { type: "item", id: "saveFile", icon: "Save" },
+      { type: "item", id: "researchExportImage", icon: "FileImage" },
       { type: "item", id: "openCurrentProjectFileFolder", icon: "FolderSearch" },
     ],
   },
@@ -55,6 +56,7 @@ export const RESEARCH_KEYBIND_IDS: ReadonlySet<string> = new Set([
   "newResearchWorkspace",
   "researchChooseFolder",
   "researchToggleAlwaysOnTop",
+  "researchExportImage",
 ]);
 
 /** 标记还只是 true 的那个版本停用的快捷键（见 pendingResearchKeyBindDefaults） */

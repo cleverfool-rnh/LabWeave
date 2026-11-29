@@ -37,12 +37,8 @@ async function waitForImages(project: Project, objects: StageObject[]) {
   }
 }
 
-/**
- * 把白板（或其中一部分对象）画到一块新的画布上。
- * 借白板自己的渲染器画：临时把它的画布、镜头换成这次要的，画完一帧立刻换回来，中间不让出执行权，
- * 所以屏幕上看不出变化，也不用停掉白板的刷新。选中框不画进去。
- */
-function drawBoard(project: Project, options: BoardSnapshotOptions): HTMLCanvasElement | null {
+/** 这张图画哪一块、放大多少、出来多大。没有东西可画时是 null */
+function layout(project: Project, options: BoardSnapshotOptions) {
   const objects = options.objects ?? project.stage;
   if (objects.length === 0) return null;
   const bounds = Rectangle.getBoundingRectangle(
@@ -51,9 +47,34 @@ function drawBoard(project: Project, options: BoardSnapshotOptions): HTMLCanvasE
   );
   const maxSide = options.maxSide ?? 4096;
   const scale = Math.min(options.pixelsPerUnit ?? 2, maxSide / bounds.width, maxSide / bounds.height);
+  return {
+    bounds,
+    scale,
+    width: Math.max(1, Math.round(bounds.width * scale)),
+    height: Math.max(1, Math.round(bounds.height * scale)),
+    /** 因为超过了最长边上限而缩小过 */
+    shrunk: scale < (options.pixelsPerUnit ?? 2),
+  };
+}
+
+/** 导出窗口里先告诉用户这张图会有多大 */
+export function boardImageSize(project: Project, options: BoardSnapshotOptions = {}) {
+  const plan = layout(project, options);
+  return plan && { width: plan.width, height: plan.height, shrunk: plan.shrunk };
+}
+
+/**
+ * 把白板（或其中一部分对象）画到一块新的画布上。
+ * 借白板自己的渲染器画：临时把它的画布、镜头换成这次要的，画完一帧立刻换回来，中间不让出执行权，
+ * 所以屏幕上看不出变化，也不用停掉白板的刷新。选中框不画进去。
+ */
+function drawBoard(project: Project, options: BoardSnapshotOptions): HTMLCanvasElement | null {
+  const plan = layout(project, options);
+  if (!plan) return null;
+  const { bounds, scale } = plan;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bounds.width * scale));
-  canvas.height = Math.max(1, Math.round(bounds.height * scale));
+  canvas.width = plan.width;
+  canvas.height = plan.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 

@@ -257,6 +257,7 @@ describe("macOS system menus (research menu)", () => {
       "researchChooseFolder",
       "Separator",
       "saveFile",
+      "researchExportImage",
       "openCurrentProjectFileFolder",
     ]);
     expect(entries[2].options.items.map((item: any) => item.options.item)).toEqual([
