@@ -53,6 +53,8 @@ export interface LibrarySnapshot {
 export interface LibraryFilter {
   search?: string;
   collection?: string;
+  /** 「仅本级」：只要直接放在 collection 里的文献，不算它子分类里的 */
+  direct?: boolean;
   tags?: string[];
   status?: ReadStatus;
   unfiled?: boolean;
@@ -771,17 +773,35 @@ export async function addItemsToCollection(root: string, keys: string[], path: s
   await editItemCollections(root, keys, (current) => [...current, path]);
 }
 
-/** 把一批文献从一个分类里拿掉：连它下面的子分类一起，文献本身还在 */
-export async function removeItemsFromCollection(root: string, keys: string[], path: string): Promise<void> {
+/** 挑出拿掉以后还留着的分类：direct 时只去掉 path 这一层，否则连它的子分类一起去掉 */
+const outside = (path: string, direct: boolean) => (value: string) =>
+  direct ? value !== path : !inCollection(value, path);
+
+/**
+ * 把一批文献从一个分类里拿掉，文献本身还在。
+ * 平时连它下面的子分类一起拿掉（这样它就从这个分类的列表里消失了）；direct 是在「仅本级」里拿掉，只去掉这一层。
+ */
+export async function removeItemsFromCollection(
+  root: string,
+  keys: string[],
+  path: string,
+  direct = false,
+): Promise<void> {
   collectionPath(path);
-  await editItemCollections(root, keys, (current) => current.filter((value) => !inCollection(value, path)));
+  await editItemCollections(root, keys, (current) => current.filter(outside(path, direct)));
 }
 
-/** 把一批文献从一个分类移到另一个分类 */
-export async function moveItemsToCollection(root: string, keys: string[], from: string, to: string): Promise<void> {
+/** 把一批文献从一个分类移到另一个分类；direct 的意思同上 */
+export async function moveItemsToCollection(
+  root: string,
+  keys: string[],
+  from: string,
+  to: string,
+  direct = false,
+): Promise<void> {
   collectionPath(from);
   collectionPath(to);
-  await editItemCollections(root, keys, (current) => [...current.filter((value) => !inCollection(value, from)), to]);
+  await editItemCollections(root, keys, (current) => [...current.filter(outside(from, direct)), to]);
 }
 
 /**
@@ -842,7 +862,10 @@ export function queryLibrary(
     .filter(
       (item) =>
         (filter.trashed === "all" || item.trashed === (filter.trashed ?? false)) &&
-        (!filter.collection || item.collections.some((path) => inCollection(path, filter.collection!))) &&
+        (!filter.collection ||
+          item.collections.some((path) =>
+            filter.direct ? path === filter.collection : inCollection(path, filter.collection!),
+          )) &&
         (!filter.unfiled || item.collections.length === 0) &&
         (!filter.status || item.status === filter.status) &&
         (!filter.tags?.length || filter.tags.every((tag) => item.tags.includes(tag))) &&

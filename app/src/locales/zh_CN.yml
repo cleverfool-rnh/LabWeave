@@ -3575,6 +3575,13 @@ research:
     dragMove: "移动到「{{name}}」"
     dragMoveHint: "按住 {{key}} 可移动"
     selectedCount: "已选择 {{count}} 篇文献"
+    levels:
+      label: 显示范围
+      all: 全部
+      direct: 仅本级
+      allHint: 显示此分类及其所有子分类中的文献
+      directHint: 仅显示直接归入此分类的文献
+      noDirect: 此分类下没有直属文献。选择「全部」可查看子分类中的文献。
     addValue: "添加{{label}}"
     removeValue: "去掉 {{value}}"
     status:

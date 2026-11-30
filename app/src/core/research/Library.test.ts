@@ -595,6 +595,25 @@ describe("collections, queries and counts", () => {
     await expect(addItemsToCollection(root, ["../escape"], "AI")).rejects.toThrow("library.pathNotAllowed");
   });
 
+  it("lists only the papers filed directly in a collection, and takes them out of that level alone", async () => {
+    await populated();
+    await updateItem(root, "Two", { collections: ["AI/PDE"] });
+    const snapshot = await loadLibrary(root);
+    const keys = (direct: boolean) => queryLibrary(snapshot, { collection: "AI", direct }).map((entry) => entry.key);
+    expect(keys(false)).toEqual(["One", "Two"]);
+    expect(keys(true)).toEqual(["One"]);
+    // 不看某个分类时，这个开关不起作用
+    expect(queryLibrary(snapshot, { direct: true })).toHaveLength(2);
+
+    // 在「仅本级」里拿掉：只去掉「AI」这一层，子分类里的还在
+    await removeItemsFromCollection(root, ["One", "Two"], "AI", true);
+    expect(await collectionsOf("One")).toEqual(["AI/PDE"]);
+    expect(await collectionsOf("Two")).toEqual(["AI/PDE"]);
+    await addItemsToCollection(root, ["One"], "AI");
+    await moveItemsToCollection(root, ["One"], "AI", "Other", true);
+    expect(await collectionsOf("One")).toEqual(["AI/PDE", "Other"]);
+  });
+
   it("changes none of the items when one of them cannot be written", async () => {
     await populated();
     const before = await disk.readFile(note("One"));

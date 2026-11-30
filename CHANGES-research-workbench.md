@@ -1670,3 +1670,14 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
   - 操作失败后也重读一遍文献库（批量操作可能已经做了一部分）。
 - 文案：`research.library` 下新增 `deletePermanently`、`emptyTrash`、`addToCollection`、`removeFromCollection` 等，`errors.deleteFailed`；`zh_TW.yml` 重新生成。
 - 测试：`Library.test.ts`、`LibraryView.test.tsx` 加了对应用例。
+
+### 136. 文献库：有子分类的分类可以切「全部」和「仅本级」（2026-11-30）
+
+- 原来看一个分类时，它子分类里的文献总是一起列出来，没法只看直接放在这一层的。
+- 做法照用户的 Obsidian 文献库插件：正在看的分类有子分类时，列表上方出现「全部 N」「仅本级 M」两个并排的按钮，各带篇数；没有子分类的分类不显示。
+- `app/src/core/research/Library.ts`：
+  - `LibraryFilter` 加 `direct`，为真时 `queryLibrary` 只认分类路径完全相同的文献。
+  - `removeItemsFromCollection`、`moveItemsToCollection` 加 `direct` 参数：在「仅本级」里移出或移走时只去掉这一层，子分类里的那一份还在。
+- `app/src/core/research/LibraryView.tsx`：加这两个按钮；「仅本级」下一篇都没有、子分类里有时，空白处提示去「全部」看；底栏篇数后面标「仅本级」。
+- 文案：新增 `research.library.levels.*`；`zh_TW.yml` 重新生成。
+- 测试：`Library.test.ts`、`LibraryView.test.tsx` 各加一条。

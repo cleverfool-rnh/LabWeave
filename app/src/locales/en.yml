@@ -3456,6 +3456,13 @@ research:
     dragMove: "Move to “{{name}}”"
     dragMoveHint: "Hold {{key}} to move"
     selectedCount: "{{count}} papers selected"
+    levels:
+      label: Show
+      all: All
+      direct: This level only
+      allHint: Show papers in this collection and all its subcollections
+      directHint: Show only papers filed directly in this collection
+      noDirect: No papers are filed directly in this collection. Choose “All” to see those in its subcollections.
     addValue: "Add {{label}}"
     removeValue: "Remove {{value}}"
     status:
