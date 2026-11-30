@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
@@ -131,6 +133,8 @@ vi.mock("i18next", () => ({
   },
 }));
 vi.mock("sonner", () => ({ toast: { info: mocks.info } }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("./ReportTask", () => ({ reportErrorText: String }));
 vi.mock("./ResearchFolder", () => ({
   ResearchFolder: {
     getRoot: () => mocks.root,
@@ -167,6 +171,7 @@ import {
 } from "@/state";
 import { buildAiSidecar } from "./AiSidecarBuilder";
 import { LookbackBoard, leaveLookback, nodeChip, nodeLabel, openLookback } from "./LookbackBoard";
+import { NodeStrip } from "./NodeStrip";
 import { contentHash } from "./SnapshotBoard";
 
 const root = "/research/课题";
@@ -331,6 +336,33 @@ describe("looking back at a node", () => {
     expect(first.lookback.base).toBeUndefined();
     expect(first.lookback.counts).toEqual({ added: 2, edited: 0, removed: 0 });
     expect(mocks.shown.mock.calls.at(-1)!.slice(1, 3)).toEqual(["", undefined]);
+  });
+
+  it("keeps the selected date in view across switches when scrolling returns a promise", async () => {
+    threeNodes();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const originalScroll = Element.prototype.scrollIntoView;
+    const scroll = vi.fn(() => Promise.resolve());
+    Element.prototype.scrollIntoView = scroll;
+    const host = document.createElement("div");
+    const view = createRoot(host);
+    try {
+      let from: Project = liveBoard();
+      for (const date of ["2026-11-21 1000", "2026-11-14 1000", "2026-11-21 1000"]) {
+        const board = (await openLookback(from, date))!;
+        await act(async () => {
+          view.render(createElement(NodeStrip, { key: board.id, project: board, left: "0", right: "0" }));
+        });
+        const selected = host.querySelector('[aria-current="true"]');
+        expect(selected?.getAttribute("title")).toBe(nodeLabel(board.lookback.node));
+        expect(scroll.mock.contexts.at(-1)).toBe(selected);
+        from = board;
+      }
+    } finally {
+      await act(async () => view.unmount());
+      Element.prototype.scrollIntoView = originalScroll;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("has its pictures ready before the cards are built, and takes unchanged ones from the open board", async () => {
