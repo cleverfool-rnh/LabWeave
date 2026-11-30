@@ -44,7 +44,9 @@ function Strip({ board, left, right }: { board: LookbackBoard } & Insets) {
   const [busy, setBusy] = useState(false);
   const current = useRef<HTMLButtonElement>(null);
   // 节点多的时候条子能横着滚：把正在看的那个滚到看得见的地方
-  useEffect(() => current.current?.scrollIntoView({ block: "nearest", inline: "center" }), []);
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, []);
 
   const run = (task: () => Promise<unknown>) => {
     if (busy) return;
