@@ -1,4 +1,5 @@
 import { FontCharset, PdfErrorCode, Task, TaskStage, type PdfErrorReason } from "@embedpdf/models";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), post: vi.fn(), open: vi.fn(), send: vi.fn() }));
@@ -104,6 +105,32 @@ describe("PDF worker request lifetime", () => {
     expect(mocks.post).toHaveBeenCalledWith(
       expect.objectContaining({ id: "blocked", data: expect.objectContaining({ type: "error" }) }),
     );
+  });
+
+  // 导入文献时读 PDF 自带标题用的 getMetadata 曾经漏在名单外，真实程序里一直失败，假引擎的测试看不出来
+  const toolCalls = [
+    ...new Set(
+      [...readFileSync("app/src/core/research/PdfTools.ts", "utf8").matchAll(/\bengine\s*\.\s*(\w+)\(/g)].map(
+        (match) => match[1],
+      ),
+    ),
+  ];
+  it("finds the engine calls the PDF tools make", () => {
+    expect(toolCalls).toEqual(expect.arrayContaining(["openDocumentBuffer", "extractText", "getMetadata"]));
+  });
+  it.each(toolCalls)("runs %s, which the PDF tools call", async (name) => {
+    const task = new Task<unknown, PdfErrorReason>();
+    const method = vi.fn(() => task);
+    mocks.create.mockResolvedValue({ [name]: method });
+    await config();
+    send({ id: "tool", type: "ExecuteRequest", data: { name, args: [] } });
+    expect(method).toHaveBeenCalled();
+    task.resolve({ pages: [] });
+    expect(mocks.post).toHaveBeenCalledWith({
+      id: "tool",
+      type: "ExecuteResponse",
+      data: { type: "result", value: { pages: [] } },
+    });
   });
 
   it("reports a synchronous engine failure instead of waiting for a UI timeout", async () => {
