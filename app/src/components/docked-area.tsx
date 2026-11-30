@@ -1,5 +1,6 @@
 import { ProjectTabs } from "@/ProjectTabs";
 import { Project, ProjectState } from "@/core/Project";
+import { isPdfTab, KeptPdfTabs } from "@/core/research/KeptPdfTabs";
 import { findResearchPanelTab, peekLeftSide } from "@/core/research/ResearchSession";
 import { SinceLastToggle } from "@/core/research/SinceLastToggle";
 import { NodeStrip } from "@/core/research/NodeStrip";
@@ -499,7 +500,8 @@ function SidePanelOverlay({
           </div>
         )}
         <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-          {activeTab && React.createElement(activeTab.getComponent())}
+          {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
+          <KeptPdfTabs groupId={group.id} tabs={tabs} activeTab={activeTab} className="absolute inset-0" />
         </div>
       </section>
       <div
@@ -658,22 +660,24 @@ export default function DockedArea({
     // 白板铺满窗口，左边竖栏和两边面板浮在画布上面；文档等其他页不铺画布，
     // 给竖栏和固定住的面板让出位置（临时弹出的照旧盖在上面），切换时平滑滑开。
     // 白板本身不跟着变宽变窄，画布的视野不会跳。
-    const dockLeft =
-      project || !edges.left
-        ? "0px"
-        : docked
-          ? dockedLeft
-          : leftPinned
-            ? `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${sideWidths.left + SIDE_PANEL_GAP}px)`
-            : RESEARCH_SIDE_PANEL_LEFT;
-    const dockRight =
-      project || !edges.right
-        ? "0px"
-        : docked
-          ? dockedRight
-          : rightPinned
-            ? `${sideWidths.right + SIDE_PANEL_GAP * 2}px`
-            : "0px";
+    const pageLeft = !edges.left
+      ? "0px"
+      : docked
+        ? dockedLeft
+        : leftPinned
+          ? `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${sideWidths.left + SIDE_PANEL_GAP}px)`
+          : RESEARCH_SIDE_PANEL_LEFT;
+    const pageRight = !edges.right
+      ? "0px"
+      : docked
+        ? dockedRight
+        : rightPinned
+          ? `${sideWidths.right + SIDE_PANEL_GAP * 2}px`
+          : "0px";
+    // 白板以外的页从标签下面开始：贴边时紧贴那一条，浮着的小药丸下面留 6px
+    const pageTop = docked ? DOCKED_TOP : "2.5rem";
+    const dockLeft = project ? "0px" : pageLeft;
+    const dockRight = project ? "0px" : pageRight;
     // 浮在白板上的小件（回看的节点条、阶段小结的素材卡片）要让开右侧栏：固定住的、临时弹出来的都会盖在画布上
     const rightInset =
       edges.right && rightTabs.length > 0 && isSidePanelShown(sideStates.right)
@@ -697,11 +701,19 @@ export default function DockedArea({
         {docked && <TabStrip />}
         <div
           className="absolute bottom-0 transition-[left,right] duration-200 ease-out motion-reduce:transition-none"
-          // 白板铺到顶；其他页从标签下面开始：贴边时紧贴那一条，浮着的小药丸下面留 6px
-          style={{ top: project ? 0 : docked ? DOCKED_TOP : "2.5rem", left: dockLeft, right: dockRight }}
+          // 白板铺到顶；其他页从标签下面开始
+          style={{ top: project ? 0 : pageTop, left: dockLeft, right: dockRight }}
         >
-          {activeTab && React.createElement(activeTab.getComponent())}
+          {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
         </div>
+        {/* 藏在后台的 PDF 一直按文档页的位置摆，切到白板时它的宽度不跟着变，阅读位置才不会动 */}
+        <KeptPdfTabs
+          groupId={group.id}
+          tabs={groupTabs}
+          activeTab={activeTab}
+          className="absolute bottom-0 transition-[left,right] duration-200 ease-out motion-reduce:transition-none"
+          style={{ top: pageTop, left: pageLeft, right: pageRight }}
+        />
         <div
           className={cn(
             "pointer-events-none absolute inset-x-0 z-30 flex transition-[padding] duration-200 ease-out motion-reduce:transition-none",

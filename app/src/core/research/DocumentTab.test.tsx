@@ -59,6 +59,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("document tab actions", () => {
@@ -101,6 +102,26 @@ describe("document tab actions", () => {
     expect(tab.title).toBe("new.pdf");
     expect(tab.id).toBe(id);
     expect(tab.pdfLocation).toEqual({ page: 3, scale: 1.5 });
+  });
+  it("reopens a PDF where it was last read, and a card's page becomes the new last place", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+    });
+    const first = new DocumentTab("/r/q.pdf", "pdf");
+    expect(first.pdfLocation).toEqual({ page: 1, scale: "fit-width" });
+    first.setPdfLocation({ page: 9 });
+    first.setPdfLocation({ scale: 1.25 });
+    expect(new DocumentTab("/r/q.pdf", "pdf").pdfLocation).toEqual({ page: 9, scale: 1.25 });
+    expect(new DocumentTab("/r/other.pdf", "pdf").pdfLocation).toEqual({ page: 1, scale: "fit-width" });
+
+    const opened = (await openDocumentFile("/r/q.pdf", { pdf: { page: 2 } }))!;
+    expect(opened.pdfLocation).toEqual({ page: 2, scale: 1.25 });
+    expect(new DocumentTab("/r/q.pdf", "pdf").pdfLocation.page).toBe(2);
+
+    opened.rebindPath("/r/renamed.pdf");
+    expect(new DocumentTab("/r/renamed.pdf", "pdf").pdfLocation).toEqual({ page: 2, scale: 1.25 });
   });
 
   it("opens an authorized noncurrent document without depending on the current project's disk", async () => {

@@ -15,6 +15,7 @@ import { noteDocument } from "./ActivityLog";
 import { notifyResearchFilesChanged, ResearchFolder } from "./ResearchFolder";
 import { fileKindOf } from "./ResearchShell";
 import { loadAnnotationStore, type PdfAnnotationStore } from "./PdfAnnotationStore";
+import { lastPdfPosition, rememberPdfPosition, type PdfLocation } from "./PdfLastPosition";
 
 const DocumentView = lazy(() => import("./DocumentView"));
 export const documentText = (key: string, options?: Record<string, unknown>) =>
@@ -68,7 +69,8 @@ export class DocumentTab extends Tab {
   markdownHeading?: string;
   /** 读到哪了，大纲面板按它亮出当前标题；变了会发 outline-position */
   outlinePosition?: OutlinePosition;
-  pdfLocation = { page: 1, scale: "fit-width" as string | number };
+  /** 现在读到的页码和缩放。阅读器用 setPdfLocation 改它，同时记到本机，下次打开回到这里 */
+  pdfLocation: PdfLocation = { page: 1, scale: "fit-width" };
   /** 白板上的 PDF 摘录卡片双击过来：跳到这一页（从 1 数）并选中这条批注，阅读器处理完清空 */
   pdfTarget?: PdfTarget;
   private loading?: Promise<void>;
@@ -84,6 +86,7 @@ export class DocumentTab extends Tab {
   ) {
     super({});
     this.uri = URI.file(path);
+    if (kind === "pdf") this.pdfLocation = lastPdfPosition(path) ?? this.pdfLocation;
     this.closeOnEscape = false;
     this.beforeClose = async () => {
       if (!(await this.finishAnnotationActions())) return false;
@@ -120,6 +123,10 @@ export class DocumentTab extends Tab {
   getComponent() {
     return this.component;
   }
+  setPdfLocation(change: Partial<PdfLocation>) {
+    Object.assign(this.pdfLocation, change);
+    rememberPdfPosition(this.path, this.pdfLocation);
+  }
 
   changed() {
     this.emit("state-change");
@@ -129,6 +136,7 @@ export class DocumentTab extends Tab {
   rebindPath(path: string) {
     this.path = documentPath(path);
     this.uri = URI.file(this.path);
+    if (this.kind === "pdf") rememberPdfPosition(this.path, this.pdfLocation);
     this.changed();
   }
 
@@ -311,7 +319,7 @@ export async function openDocumentFile(
     }
     if (options?.pdf && tab.kind === "pdf") {
       // 刚打开的标签页按 pdfLocation 定初始页，先落到那一页，免得从上次读到的地方再跳一次
-      tab.pdfLocation.page = options.pdf.page;
+      tab.setPdfLocation({ page: options.pdf.page });
       tab.pdfTarget = options.pdf;
       tab.changed();
     }
