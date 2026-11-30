@@ -43,7 +43,7 @@ import { open } from "@tauri-apps/plugin-shell";
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, PanelLeft, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { DocumentTab, documentError, documentText as t } from "./DocumentTab";
+import { DocumentTab, documentError, documentText as t, type PdfTarget } from "./DocumentTab";
 import {
   pdfDestination,
   PDF_READER_TIMEOUT,
@@ -318,6 +318,11 @@ export function PdfReaderContent({
   const readingArea = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [initialLocation] = useState(() => ({ ...tab.pdfLocation }));
+  // 重新打开时回到上次读到的那一页：缩放按阅读区宽度算好之前滚过去会落到别的页，
+  // 所以和卡片跳转一样，等版面排好再滚一次。用户先动了就不再代他滚
+  const resume = useRef<PdfTarget | undefined>(
+    !tab.pdfTarget && initialLocation.page > 1 ? { page: initialLocation.page } : undefined,
+  );
   const { provides: scrollApi } = useScrollCapability();
   const { provides: viewportApi } = useViewportCapability();
   const { provides: zoomApi } = useZoomCapability();
@@ -388,10 +393,10 @@ export function PdfReaderContent({
     });
     restore();
     const offPage = scroll.onPageChange((event) => {
-      if (restored) tab.pdfLocation.page = event.pageNumber;
+      if (restored && !resume.current) tab.setPdfLocation({ page: event.pageNumber });
     });
     const offZoom = zoom.onZoomChange((event) => {
-      tab.pdfLocation.scale = event.level;
+      tab.setPdfLocation({ scale: event.level });
     });
     return () => {
       offLayout();
@@ -412,19 +417,23 @@ export function PdfReaderContent({
     [scroll],
   );
   // 白板上的摘录卡片双击过来：等版面和批注都好了，选中那条批注并滚过去；批注删了就只翻到那一页
-  const target = tab.pdfTarget;
+  const target = tab.pdfTarget ?? resume.current;
   const item = target?.annotationId ? annotations.items.find((value) => value.id === target.annotationId) : undefined;
   const revealTarget = !!item && (annotations.selected !== item.id || !sidebar || sidebarPage !== "annotations");
   useEffect(() => {
     if (item && revealTarget && !tab.loadingAnnotations) annotations.select(item.id);
   }, [item, revealTarget, annotations, tab.loadingAnnotations]);
   useEffect(() => {
-    if (!target || !laidOut || !scroll || revealTarget || tab.loadingAnnotations) return;
+    if (!target || !laidOut || !scroll || revealTarget || (target.annotationId && tab.loadingAnnotations)) return;
     const viewport = host.current?.querySelector<HTMLElement>(".pg-document-pdf");
     if (!viewport) return;
+    const arrived = () => {
+      tab.pdfTarget = undefined;
+      resume.current = undefined;
+    };
     const pageObject = pdf.pages[item ? item.position.pageIndex : Math.min(target.page, pdf.pages.length) - 1];
     if (!pageObject) {
-      tab.pdfTarget = undefined;
+      arrived();
       return;
     }
     const origin = item && pdfRectToReader(pageObject, annotationBounds(item.position)).origin;
@@ -435,10 +444,15 @@ export function PdfReaderContent({
       const { clientWidth, clientHeight } = viewport;
       if (!clientWidth || !clientHeight) return;
       frame = requestAnimationFrame(() => {
-        if (tab.pdfTarget !== target || viewport.clientWidth !== clientWidth || viewport.clientHeight !== clientHeight)
+        if (
+          (tab.pdfTarget ?? resume.current) !== target ||
+          viewport.clientWidth !== clientWidth ||
+          viewport.clientHeight !== clientHeight
+        )
           return;
+        // 先清掉目标再滚：滚动引起的换页要记成「现在读到这里」
+        arrived();
         scrollToSpot(pageObject.index, origin?.x, origin?.y);
-        tab.pdfTarget = undefined;
         observer.disconnect();
       });
     });
@@ -638,11 +652,19 @@ export function PdfReaderContent({
     });
   };
 
+  const takeOver = () => {
+    resume.current = undefined;
+  };
+
   return (
     <div
       ref={host}
       className="flex min-h-0 flex-1 flex-col"
+      onPointerDownCapture={takeOver}
+      onClickCapture={takeOver}
+      onWheelCapture={takeOver}
       onKeyDownCapture={(event) => {
+        takeOver();
         if (event.nativeEvent.isComposing || event.altKey || store.get(activeTabAtom) !== tab) return;
         if (
           (event.ctrlKey || event.metaKey) &&

@@ -337,6 +337,46 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(container.textContent).toContain("180%");
   });
 
+  it("returns to the last read page after the fit-width layout settles, unless the reader is already in use", async () => {
+    const pageValue = () => container.querySelector<HTMLInputElement>('[aria-label="document.page"]')!.value;
+    // 把「等下一帧」先扣住，停在版面还没排稳的那一刻
+    const frames: FrameRequestCallback[] = [];
+    const hold = () =>
+      vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+    const settle = () => act(async () => frames.splice(0).forEach((frame) => frame(performance.now())));
+    const scrollToTop = () =>
+      act(async () => {
+        const viewport = container.querySelector<HTMLElement>(".pg-document-pdf")!;
+        viewport.scrollTop = 0;
+        viewport.dispatchEvent(new Event("scroll"));
+      });
+
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    tab.pdfLocation = { page: 4, scale: "fit-width" };
+    let held = hold();
+    await show(tab);
+    held.mockRestore();
+    // 缩放重算把页面拉回了开头：这时不能把「读到第 1 页」记下来，版面排稳后要回到第 4 页
+    await scrollToTop();
+    expect(pageValue()).toBe("1");
+    expect(tab.pdfLocation.page).toBe(4);
+    await settle();
+    await vi.waitFor(() => expect(pageValue()).toBe("4"));
+    expect(tab.pdfLocation.page).toBe(4);
+
+    const used = new DocumentTab("/r/b.pdf", "pdf");
+    used.pdfLocation = { page: 4, scale: "fit-width" };
+    held = hold();
+    await show(used);
+    held.mockRestore();
+    await scrollToTop();
+    await click("nextPage");
+    await vi.waitFor(() => expect(pageValue()).toBe("2"));
+    await settle();
+    expect(pageValue()).toBe("2");
+    expect(used.pdfLocation.page).toBe(2);
+  });
+
   it("scrolls a reused reader to each excerpt after its viewport becomes visible", async () => {
     const tab = new DocumentTab("/paper.pdf", "pdf");
     vi.spyOn(documentFile, "identifyDocument").mockResolvedValue({ path: tab.path, key: tab.path });
