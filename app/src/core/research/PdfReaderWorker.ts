@@ -20,6 +20,7 @@ const readerMethods = new Set<PdfEngineMethodName>([
   "closeAllDocuments",
   "destroy",
   "getBookmarks",
+  "getMetadata",
   "getPageAnnotations",
   "getPageGeometry",
   "getTextSlices",
