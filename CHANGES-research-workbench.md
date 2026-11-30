@@ -1601,3 +1601,37 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 
 - 内容是 `main`（0.2.0 之后合进来的 Windows 测试修正、文献库工具栏）加上第 117～128 条。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.2.0` 改成 `0.3.0`。
+
+### 130. 回看时连续切换日期不再中断（2026-11-30，PR #10）
+
+- 原来节点条在 `useEffect` 里写成 `() => current.current?.scrollIntoView(...)`，把滚动的返回值交给了 React 当收尾函数。新的 WebView 里 `scrollIntoView` 会返回一个 Promise，切节点时旧节点条卸载，React 去调用它就报错，回看中断。
+- `app/src/core/research/NodeStrip.tsx`：效果函数改成不返回值。
+- 测试：`LookbackBoard.test.ts` 加一条，让 `scrollIntoView` 返回 Promise，连续切三次节点，选中的日期每次都在、都被滚到。
+- 由飞书 bug 机器人提的修复，Claude 审过后合入。
+
+### 131. 双击白板上的摘录卡片，PDF 准确滚到摘录的位置（2026-11-30，PR #7）
+
+- 原来切回已经打开的 PDF 时，阅读器有时在页面排好之前就滚完了，画面停在上次读到的地方。
+- `app/src/core/research/DocumentTab.tsx`：`openDocumentFile` 先记下要跳的位置，再打开或切到标签页；已打开的标签照旧复用，不新开。
+- `app/src/core/research/PdfView.tsx`：
+  - 带着跳转目标打开时，不再先滚到上次读到的那页；
+  - 先选中那条批注（会打开批注栏、切到批注页），等阅读区大小稳定一帧后再滚过去，批注栏展开引起的变宽变窄也等它排好；
+  - 批注已删的只翻到那一页。
+- 测试：`PdfView.test.tsx` 加了对应的用例。
+- 由飞书 bug 机器人提的修复，Claude 审过后合入。
+
+### 132. 文献库：按 DOI 添加时下载全文，导入 PDF 时按标题查，查到重复时合并进已有条目（2026-11-30，PR #8）
+
+- 联网范围按 `CLAUDE.md` 里 2026-11-30 放宽的那条：
+  - 导入 PDF 认不出编号时，把 PDF 自带的标题发给 Crossref 查，只认标题完全相符的唯一结果；像本机路径的标题不发出去。
+  - 按 DOI 添加时，依次试 Crossref 给的 PDF 链接和 doi.org 的跳转，下回来开头不是 `%PDF-` 的不要。只走 https，不连本机、内网和带端口的地址，最多跟 5 次跳转。
+  - 仍然不上传 PDF 内容。
+- `app/src/core/research/LibraryLookup.ts`：新增 `lookupPaperForImport`、`downloadPaperPdf`、`matchingPapers`；`recognizePdf` 加按标题查。
+- `app/src/core/research/Library.ts`：`createItem` 可以带一个「选哪条」的回调。库里已有同一篇（编号相同，或没有编号时标题相同）时让用户选：
+  - 用已有条目：只补空着的信息、合并分类，没有原文 PDF 时放进去；写之前重读一遍条目，写 PDF 失败就把笔记改回原样；
+  - 仍然添加；
+  - 取消。
+- `LibraryFormat.ts`：`updateLibraryNote` 可以顺带写 `pdf` 字段。`LibraryView.tsx` 接上这些，PDF 没下载下来时给「打开条目文件夹」按钮。
+- 文案：`research.library.errors.lookup*`、`research.library.lookup.*` 几条改写，新增 `useExisting`、`openFolder`；`zh_TW.yml` 重新生成。
+- 测试：`Library.test.ts`、`LibraryLookup.test.ts` 加了合并、下载、按标题查的用例。
+- 由飞书 bug 机器人提的修复，Claude 审过后合入。
