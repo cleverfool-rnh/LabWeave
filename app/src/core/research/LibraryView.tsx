@@ -291,6 +291,8 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
   const [tags, setTags] = useState<string[]>([]);
   const [status, setStatus] = useState<ReadStatus>();
   const [text, setText] = useState("");
+  // 看一个有子分类的分类时：「全部」连子分类里的一起列出来，「仅本级」只列直接放在这一层的（和 Obsidian 文献库插件一样）
+  const [directOnly, setDirectOnly] = useState(false);
   const [sort, setSort] = useState<Sort>({ key: "title", direction: "asc" });
   // 选中的文献，可以多篇；最后一个是「当前」这篇，键盘上下键从它开始走
   const [marked, setMarked] = useState<string[]>([]);
@@ -319,9 +321,20 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
       trashed: scope.kind === "trash",
       unfiled: scope.kind === "unfiled",
       collection: scope.kind === "collection" ? scope.path : undefined,
+      direct: directOnly,
     }),
-    [text, tags, status, scope],
+    [text, tags, status, scope, directOnly],
   );
+  // 正在看的分类有子分类时，「全部」和「仅本级」各有几篇；没有子分类就没有这两个按钮
+  const levels = useMemo(() => {
+    const path = scope.kind === "collection" ? scope.path : undefined;
+    if (!path || !snapshot?.collections.some((value) => value.startsWith(`${path}/`))) return undefined;
+    const base = { trashed: false, collection: path };
+    return {
+      all: queryLibrary(snapshot, base).length,
+      direct: queryLibrary(snapshot, { ...base, direct: true }).length,
+    };
+  }, [snapshot, scope]);
   const items = useMemo(() => (snapshot ? queryLibrary(snapshot, filter, sort) : []), [snapshot, filter, sort]);
   /** 选中刚加进来的文献。现在的筛选条件会把它挡住时，先回到「我的文库」、清掉筛选，保证看得到它 */
   const reveal = (item: LibraryItem) => {
@@ -361,14 +374,14 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
     addTo: (keys, path, move = false) =>
       run(async () => {
         if (move && fromCollection && fromCollection !== path) {
-          await moveItemsToCollection(root, keys, fromCollection, path);
+          await moveItemsToCollection(root, keys, fromCollection, path, directOnly);
           toast.success(t("library.movedToCollection", { count: keys.length, name: collectionName(path) }));
         } else {
           await addItemsToCollection(root, keys, path);
           toast.success(t("library.addedToCollection", { count: keys.length, name: collectionName(path) }));
         }
       }),
-    removeFrom: (keys) => run(() => removeItemsFromCollection(root, keys, fromCollection!)),
+    removeFrom: (keys) => run(() => removeItemsFromCollection(root, keys, fromCollection!, directOnly)),
     setStatus: (keys, value) =>
       run(async () => {
         for (const key of keys) await updateItem(root, key, { status: value });
@@ -689,6 +702,32 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
         </div>
         <div className="text-muted-foreground flex min-h-5 items-center gap-2 px-4 pb-1 text-xs">
           <span className="truncate">{scopeLabel}</span>
+          {levels && (
+            <span
+              role="group"
+              aria-label={t("library.levels.label")}
+              className="bg-foreground/[0.05] flex shrink-0 items-center rounded-md p-px"
+            >
+              {(["all", "direct"] as const).map((level) => {
+                const on = directOnly === (level === "direct");
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={on}
+                    title={t(`library.levels.${level}Hint`)}
+                    className={cn(
+                      "rounded-[5px] px-1.5 py-px tabular-nums transition-colors",
+                      on ? "bg-background text-foreground shadow-sm" : "hover:text-foreground",
+                    )}
+                    onClick={() => setDirectOnly(level === "direct")}
+                  >
+                    {t(`library.levels.${level}`)} {levels[level]}
+                  </button>
+                );
+              })}
+            </span>
+          )}
           {status && <FilterChip onClear={() => setStatus(undefined)}>{t(`library.status.${status}`)}</FilterChip>}
           {tags.map((tag) => (
             <FilterChip key={tag} onClear={() => setTags(tags.filter((value) => value !== tag))}>
@@ -734,13 +773,16 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
               ? t("library.loading")
               : error
                 ? t("library.loadFailed", { error: libraryError(error) })
-                : snapshot?.items.length
-                  ? t("library.noMatch")
-                  : t("library.noItems")
+                : levels && directOnly && !levels.direct && levels.all
+                  ? t("library.levels.noDirect")
+                  : snapshot?.items.length
+                    ? t("library.noMatch")
+                    : t("library.noItems")
           }
         />
         <div className="text-muted-foreground flex h-7 shrink-0 items-center gap-3 border-t px-4 text-xs">
           {t("library.footer", { count: items.length })}
+          {levels && directOnly && <span>{t("library.levels.direct")}</span>}
           {!!snapshot?.errors.length && (
             <span
               className="text-destructive/80"

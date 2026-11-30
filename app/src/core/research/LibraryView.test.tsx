@@ -49,7 +49,15 @@ vi.mock("./Library", () => ({
     refresh: async () => {},
     reloadAll: async () => {},
   }),
-  queryLibrary: (snapshot: LibrarySnapshot) => snapshot.items,
+  // 只照着分类筛：别的筛选条件这里的测试用不到
+  queryLibrary: (snapshot: LibrarySnapshot, filter: { collection?: string; direct?: boolean } = {}) =>
+    snapshot.items.filter(
+      (item) =>
+        !filter.collection ||
+        item.collections.some(
+          (path) => path === filter.collection || (!filter.direct && path.startsWith(`${filter.collection}/`)),
+        ),
+    ),
   countLibrary: (snapshot: LibrarySnapshot) => ({
     total: snapshot.items.length,
     unfiled: snapshot.items.length,
@@ -356,7 +364,48 @@ describe("selecting several papers, collections and the trash", () => {
         .hasAttribute("data-disabled"),
     ).toBe(true);
     await pick("library.removeFromCollection");
-    expect(mocks.removeFrom).toHaveBeenCalledWith("/lib", ["Paper1", "Paper2"], "AI");
+    expect(mocks.removeFrom).toHaveBeenCalledWith("/lib", ["Paper1", "Paper2"], "AI", false);
+  });
+
+  it("switches a collection with subcollections between everything under it and this level only", async () => {
+    const items = [
+      { ...paper(1), collections: ["数字IC"] },
+      { ...paper(2), collections: ["数字IC/综合"] },
+      { ...paper(3), collections: ["数字IC/综合"] },
+      { ...paper(4), collections: ["其他"] },
+    ];
+    await showLibrary({ collections: ["数字IC", "数字IC/综合", "其他"], items });
+    const levels = () =>
+      [...container.querySelectorAll<HTMLElement>('[aria-label="library.levels.label"] button')].map(
+        (button) => `${button.textContent}${button.getAttribute("aria-pressed") === "true" ? " ✓" : ""}`,
+      );
+    const shown = () => rows().map((row) => row.textContent!.match(/Paper \d/)![0]);
+    // 不是在看分类、或者这个分类没有子分类时，没有这两个按钮
+    expect(levels()).toEqual([]);
+    await click(treeRow("其他"));
+    expect(levels()).toEqual([]);
+
+    await click(treeRow("数字IC"));
+    expect(levels()).toEqual(["library.levels.all 3 ✓", "library.levels.direct 1"]);
+    expect(shown()).toEqual(["Paper 1", "Paper 2", "Paper 3"]);
+    const direct = container.querySelectorAll<HTMLElement>('[aria-label="library.levels.label"] button')[1];
+    await click(direct);
+    expect(levels()).toEqual(["library.levels.all 3", "library.levels.direct 1 ✓"]);
+    expect(shown()).toEqual(["Paper 1"]);
+
+    // 在「仅本级」里移出：只去掉这一层
+    await rightClick(rows()[0]);
+    await pick("library.removeFromCollection");
+    expect(mocks.removeFrom).toHaveBeenCalledWith("/lib", ["Paper1"], "数字IC", true);
+
+    // 这一层没有直属文献时说清楚去哪看，而不是「没有找到匹配的文献」
+    await click(treeRow("综合"));
+    expect(levels()).toEqual([]);
+    mocks.snapshot = { ...library(0), collections: ["数字IC", "数字IC/综合"], items: items.slice(1, 3) };
+    await act(async () => root.render(<LibraryView />));
+    await click(treeRow("数字IC"));
+    expect(levels()).toEqual(["library.levels.all 2", "library.levels.direct 0 ✓"]);
+    expect(container.textContent).toContain("library.levels.noDirect");
   });
 
   it("drops dragged papers on a collection: adds them, or moves them out of the viewed one with Alt held", async () => {
@@ -406,7 +455,7 @@ describe("selecting several papers, collections and the trash", () => {
     await click(treeRow("AI"));
     const moved = await drag(rows()[0], treeRow("Other"), { altKey: true });
     expect(moved.ghost).toContain("library.dragMove");
-    expect(mocks.moveTo).toHaveBeenCalledWith("/lib", ["Paper1"], "AI", "Other");
+    expect(mocks.moveTo).toHaveBeenCalledWith("/lib", ["Paper1"], "AI", "Other", false);
     expect(mocks.addTo).not.toHaveBeenCalled();
   });
 
