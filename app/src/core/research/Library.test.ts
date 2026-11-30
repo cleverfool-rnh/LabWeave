@@ -55,9 +55,9 @@ vi.mock("@tauri-apps/plugin-fs", async () => {
       await mocks.beforeRename?.(from, to);
       await fs.rename(from, to);
     }),
-    remove: vi.fn(async (path: string) => {
+    remove: vi.fn(async (path: string, options?: { recursive?: boolean }) => {
       const value = await fs.lstat(path);
-      if (value.isDirectory()) await fs.rmdir(path);
+      if (value.isDirectory()) await (options?.recursive ? fs.rm(path, { recursive: true }) : fs.rmdir(path));
       else await fs.unlink(path);
     }),
     open: vi.fn(async (path: string, options: { createNew?: boolean }) => {
@@ -75,12 +75,16 @@ import * as fs from "@tauri-apps/plugin-fs";
 import { documentPath } from "./DocumentFile";
 import {
   addCollection,
+  addItemsToCollection,
   countLibrary,
   createItem,
   createLibrary,
+  deleteTrashedItems,
   loadLibrary,
+  moveItemsToCollection,
   queryLibrary,
   removeCollection,
+  removeItemsFromCollection,
   renameCollection,
   restoreItem,
   trashItem,
@@ -562,6 +566,96 @@ describe("collections, queries and counts", () => {
     };
     await expect(renameCollection(root, "AI", "Learning")).rejects.toThrow("library.partialWrite");
     expect(await disk.readFile(note("One"), "utf8")).toBe(external);
+  });
+
+  const collectionsOf = async (key: string) =>
+    (await loadLibrary(root)).items.find((entry) => entry.key === key)?.collections;
+
+  it("adds several items to a collection, takes them out again, and moves them, leaving the notes alone", async () => {
+    await populated();
+    const body = (await disk.readFile(note("Two"), "utf8")).split("---\n").at(-1);
+    await addItemsToCollection(root, ["One", "Two", "Two"], "Other");
+    expect(await collectionsOf("One")).toEqual(["AI", "AI/PDE", "Other"]);
+    expect(await collectionsOf("Two")).toEqual(["Other"]);
+    // 已经在里面的不重复加，也不重写文件
+    const before = await disk.stat(note("One"));
+    await addItemsToCollection(root, ["One"], "Other");
+    expect((await disk.stat(note("One"))).mtimeMs).toBe(before.mtimeMs);
+
+    // 从「AI」里拿掉：它下面的子分类也一起拿掉，别的分类不动
+    await removeItemsFromCollection(root, ["One", "Two"], "AI");
+    expect(await collectionsOf("One")).toEqual(["Other"]);
+    expect(await collectionsOf("Two")).toEqual(["Other"]);
+
+    await moveItemsToCollection(root, ["One", "Two"], "Other", "AI/PDE");
+    expect(await collectionsOf("One")).toEqual(["AI/PDE"]);
+    expect(await collectionsOf("Two")).toEqual(["AI/PDE"]);
+    expect((await disk.readFile(note("Two"), "utf8")).split("---\n").at(-1)).toBe(body);
+    await expect(addItemsToCollection(root, ["One"], "AI//PDE")).rejects.toThrow("library.invalidCollection");
+    await expect(addItemsToCollection(root, ["../escape"], "AI")).rejects.toThrow("library.pathNotAllowed");
+  });
+
+  it("changes none of the items when one of them cannot be written", async () => {
+    await populated();
+    const before = await disk.readFile(note("One"));
+    mocks.beforeRename = async (_from, to) => {
+      if (to === note("Two")) throw new Error("disk full");
+    };
+    await expect(addItemsToCollection(root, ["One", "Two"], "Other")).rejects.toThrow("library.writeFailed");
+    expect(await disk.readFile(note("One"))).toEqual(before);
+    expect(await collectionsOf("Two")).toEqual([]);
+    mocks.beforeRename = undefined;
+    await addItemsToCollection(root, ["One", "Two"], "Other");
+    expect(await collectionsOf("Two")).toEqual(["Other"]);
+  });
+
+  it("permanently deletes only items that are in the trash, with their whole folder", async () => {
+    await populated();
+    await disk.writeFile(join(root, "条目", "Trash", "Trash.pdf"), smallPdf);
+    await disk.mkdir(join(root, "条目", "Trash", "figures"));
+    await disk.writeFile(join(root, "条目", "Trash", "figures", "a.png"), smallPdf);
+
+    await expect(deleteTrashedItems(root, ["Trash", "One"])).rejects.toThrow("library.fileChanged");
+    expect(await disk.readdir(join(root, "条目"))).toEqual(["One", "Two"]);
+    // 界面上还显示在回收站里、其实已经被别处恢复了的，不删
+    await trashItem(root, "Two");
+    await disk.writeFile(note("Two"), (await disk.readFile(note("Two"), "utf8")).replace(/^deleted:.*\n/m, ""));
+    await expect(deleteTrashedItems(root, ["Two"])).rejects.toThrow("library.fileChanged");
+    await expect(deleteTrashedItems(root, ["../escape"])).rejects.toThrow("library.pathNotAllowed");
+    expect(await disk.readdir(join(root, "条目"))).toEqual(["One", "Two"]);
+
+    await trashItem(root, "One");
+    await trashItem(root, "Two");
+    await deleteTrashedItems(root, ["One", "Two"]);
+    expect(await disk.readdir(join(root, "条目"))).toEqual([]);
+    expect((await loadLibrary(root)).items).toEqual([]);
+  });
+
+  it("puts the folder back untouched when it cannot be deleted", async () => {
+    await populated();
+    await disk.writeFile(join(root, "条目", "Trash", "Trash.pdf"), smallPdf);
+    // Windows 上 PDF 正被别的程序打开时，文件夹改不了名
+    mocks.beforeRename = async (from) => {
+      if (from === join(root, "条目", "Trash")) throw new Error("in use");
+    };
+    await expect(deleteTrashedItems(root, ["Trash"])).rejects.toThrow("library.deleteFailed");
+    expect(await disk.readdir(join(root, "条目", "Trash"))).toEqual(["Trash.md", "Trash.pdf"]);
+
+    mocks.beforeRename = undefined;
+    vi.mocked(fs.remove).mockRejectedValueOnce(new Error("permission denied"));
+    await expect(deleteTrashedItems(root, ["Trash"])).rejects.toThrow("library.deleteFailed");
+    expect(await disk.readdir(join(root, "条目"))).toEqual(["One", "Trash", "Two"]);
+    expect(await disk.readdir(join(root, "条目", "Trash"))).toEqual(["Trash.md", "Trash.pdf"]);
+    await deleteTrashedItems(root, ["Trash"]);
+    expect(await disk.readdir(join(root, "条目"))).toEqual(["One", "Two"]);
+  });
+
+  it("refuses to delete an item folder that is a symbolic link", async () => {
+    await item("Real", "deleted: true\n");
+    await disk.rename(join(root, "条目", "Real"), join(outside, "Real"));
+    await disk.symlink(join(outside, "Real"), join(root, "条目", "Real"), "junction");
+    await expect(deleteTrashedItems(root, ["Real"])).rejects.toThrow("library.pathNotAllowed");
+    expect(await disk.readdir(join(outside, "Real"))).toEqual(["Real.md"]);
   });
 
   it("searches case-insensitively, intersects tags, filters descendants/status/trash and sorts all supported fields", async () => {

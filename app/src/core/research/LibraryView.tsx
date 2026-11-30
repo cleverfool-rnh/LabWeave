@@ -6,12 +6,18 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Settings } from "@/core/service/Settings";
+import { TabWorkspace } from "@/core/TabWorkspace";
+import { store, tabsAtom } from "@/state";
 import { cn } from "@/utils/cn";
+import { isMac } from "@/utils/platform";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import {
   ArrowDown,
@@ -21,8 +27,10 @@ import {
   Check,
   ChevronRight,
   FileClock,
+  Files,
   FileText,
   Folder,
+  FolderMinus,
   FolderOpen,
   FolderPlus,
   GraduationCap,
@@ -46,19 +54,34 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import i18next from "i18next";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { BoardMenu, BoardSubMenu } from "./BoardMenu";
 import type { BoardChoice } from "./BoardPicker";
+import { documentKey } from "./DocumentFile";
 import { documentError, openDocumentFile } from "./DocumentTab";
 import {
   addCollection,
+  addItemsToCollection,
   countLibrary,
   createItem,
   createLibrary,
+  deleteTrashedItems,
+  moveItemsToCollection,
   queryLibrary,
   removeCollection,
+  removeItemsFromCollection,
   renameCollection,
   restoreItem,
   trashItem,
@@ -133,11 +156,24 @@ function useLibraryText() {
   );
 }
 
+/** 导入时读 PDF 出的错（pdf.xxx）：阅读器已有说法的用阅读器的，其余的用文献库自己的 */
+const PDF_READER_ERRORS: Record<string, string> = {
+  "pdf.timeout": "pdfTimeout",
+  "pdf.locked": "pdfLocked",
+  "pdf.tooLarge": "pdfTooLarge",
+};
+const PDF_IMPORT_ERRORS: Record<string, string> = {
+  "pdf.readFailed": "pdfReadFailed",
+  "pdf.copyNotAllowed": "pdfCopyNotAllowed",
+};
+
 /** 文献库的错误代码（library.xxx）翻成中文，其他的交给文档的错误翻译 */
 function libraryError(error: unknown): string {
   const code = error instanceof Error ? error.message : String(error);
-  return code.startsWith("library.")
-    ? i18next.t(`library.errors.${code.slice("library.".length)}`, {
+  if (PDF_READER_ERRORS[code]) return documentError(new Error(PDF_READER_ERRORS[code]));
+  const key = code.startsWith("library.") ? code.slice("library.".length) : PDF_IMPORT_ERRORS[code];
+  return key
+    ? i18next.t(`library.errors.${key}`, {
         ns: "research",
         defaultValue: i18next.t("library.errors.readFailed", { ns: "research" }),
       })
@@ -190,6 +226,33 @@ async function completeItem(root: string, item: LibraryItem, t: ReturnType<typeo
   await updateItem(root, item.key, patch);
   toast.success(t("library.lookup.completed", { fields: names(patch) }));
 }
+/** 点一下只选这篇；按住 ⌘（Ctrl）点是加选或去掉；按住 Shift 点是从上次点的那篇连选到这篇 */
+type SelectMode = "one" | "toggle" | "range";
+const clickMode = (event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): SelectMode =>
+  (isMac ? event.metaKey : event.ctrlKey) ? "toggle" : event.shiftKey ? "range" : "one";
+/** 正拖着的文献：拖了几篇、鼠标在哪、底下是哪个分类、是不是按着 Option（Alt）要移动 */
+type ItemDrag = { count: number; title: string; x: number; y: number; target?: string; move: boolean };
+/** 列表、右键菜单对一批文献做的事，都由文献库页统一处理 */
+interface ItemActions {
+  addTo: (keys: string[], path: string, move?: boolean) => void;
+  removeFrom: (keys: string[]) => void;
+  setStatus: (keys: string[], status: ReadStatus) => void;
+  trash: (keys: string[]) => void;
+  restore: (keys: string[]) => void;
+  deleteForever: (items: LibraryItem[], emptying?: boolean) => void;
+}
+
+/** 永久删除前先把这些文献开着的标签页关掉；有没保存的改动、用户又不关的，就不删 */
+async function closeTabsIn(dirs: string[]): Promise<boolean> {
+  const inside = (path: string) => dirs.some((dir) => documentKey(path).startsWith(`${documentKey(dir)}/`));
+  for (const tab of store.get(tabsAtom)) {
+    const path = (tab as { path?: unknown }).path;
+    if (typeof path !== "string" || tab.closing || !inside(path)) continue;
+    if ((await TabWorkspace.close(tab.id)) === false) return false;
+  }
+  return true;
+}
+
 const PANE_ROW = "group flex h-7 min-w-0 items-center gap-1.5 rounded-md pr-1.5 text-[13px] select-none";
 const PANE_IDLE = "text-foreground/80 hover:bg-foreground/[0.05]";
 const PANE_ACTIVE = "bg-foreground/[0.08] text-foreground";
@@ -229,7 +292,16 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
   const [status, setStatus] = useState<ReadStatus>();
   const [text, setText] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "title", direction: "asc" });
-  const [selected, setSelected] = useState("");
+  // 选中的文献，可以多篇；最后一个是「当前」这篇，键盘上下键从它开始走
+  const [marked, setMarked] = useState<string[]>([]);
+  /** 按住 Shift 连选时的起点 */
+  const anchor = useRef("");
+  const setSelected = (key: string) => {
+    anchor.current = key;
+    setMarked(key ? [key] : []);
+  };
+  const [drag, setDrag] = useState<ItemDrag>();
+  const draggedJustNow = useRef(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [layout, setLayout] = useState(storedLayout);
   const [syncOpen, setSyncOpen] = useState(false);
@@ -239,29 +311,177 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
     globalThis.localStorage?.setItem(LAYOUT_KEY, JSON.stringify(next));
   };
 
-  const items = useMemo(
-    () =>
-      snapshot
-        ? queryLibrary(
-            snapshot,
-            {
-              search: text,
-              tags,
-              status,
-              trashed: scope.kind === "trash",
-              unfiled: scope.kind === "unfiled",
-              collection: scope.kind === "collection" ? scope.path : undefined,
-            },
-            sort,
-          )
-        : [],
-    [snapshot, text, tags, status, scope, sort],
+  const filter = useMemo(
+    () => ({
+      search: text,
+      tags,
+      status,
+      trashed: scope.kind === "trash",
+      unfiled: scope.kind === "unfiled",
+      collection: scope.kind === "collection" ? scope.path : undefined,
+    }),
+    [text, tags, status, scope],
   );
+  const items = useMemo(() => (snapshot ? queryLibrary(snapshot, filter, sort) : []), [snapshot, filter, sort]);
+  /** 选中刚加进来的文献。现在的筛选条件会把它挡住时，先回到「我的文库」、清掉筛选，保证看得到它 */
+  const reveal = (item: LibraryItem) => {
+    if (snapshot && !queryLibrary({ ...snapshot, items: [item] }, filter).length) {
+      setScope({ kind: "all" });
+      setTags([]);
+      setStatus(undefined);
+      setText("");
+    }
+    setSelected(item.key);
+  };
   const counts = useMemo(() => (snapshot ? countLibrary(snapshot) : undefined), [snapshot]);
-  const current = snapshot?.items.find((item) => item.key === selected);
+  // 只算当前列表里还看得到的：换了筛选条件、条目被删掉之后，不能对看不见的条目动手
+  const picked = useMemo(() => {
+    const shown = new Set(items.map((item) => item.key));
+    return marked.filter((key) => shown.has(key));
+  }, [items, marked]);
+  const current = picked.length === 1 ? items.find((item) => item.key === picked[0]) : undefined;
+  const select = (key: string, mode: SelectMode) => {
+    const from = items.findIndex((item) => item.key === anchor.current);
+    const to = items.findIndex((item) => item.key === key);
+    if (mode === "range" && from >= 0 && to >= 0) {
+      const range = items.slice(Math.min(from, to), Math.max(from, to) + 1).map((item) => item.key);
+      setMarked(from <= to ? range : range.reverse());
+    } else if (mode === "toggle") {
+      anchor.current = key;
+      setMarked(picked.includes(key) ? picked.filter((value) => value !== key) : [...picked, key]);
+    } else setSelected(key);
+  };
 
-  const run = (task: () => Promise<unknown>) => void task().then(refresh).catch(reportError);
+  // 失败了也重读一遍：批量操作可能已经做了一部分
+  const run = (task: () => Promise<unknown>) => void task().catch(reportError).then(refresh).catch(reportError);
   const targetCollections = scope.kind === "collection" ? [scope.path] : [];
+  const fromCollection = scope.kind === "collection" ? scope.path : undefined;
+  const collectionName = (path: string) => path.split("/").at(-1)!;
+  const actions: ItemActions = {
+    addTo: (keys, path, move = false) =>
+      run(async () => {
+        if (move && fromCollection && fromCollection !== path) {
+          await moveItemsToCollection(root, keys, fromCollection, path);
+          toast.success(t("library.movedToCollection", { count: keys.length, name: collectionName(path) }));
+        } else {
+          await addItemsToCollection(root, keys, path);
+          toast.success(t("library.addedToCollection", { count: keys.length, name: collectionName(path) }));
+        }
+      }),
+    removeFrom: (keys) => run(() => removeItemsFromCollection(root, keys, fromCollection!)),
+    setStatus: (keys, value) =>
+      run(async () => {
+        for (const key of keys) await updateItem(root, key, { status: value });
+      }),
+    trash: (keys) =>
+      run(async () => {
+        for (const key of keys) await trashItem(root, key);
+      }),
+    restore: (keys) =>
+      run(async () => {
+        for (const key of keys) await restoreItem(root, key);
+      }),
+    deleteForever: (targets, emptying = false) =>
+      run(async () => {
+        if (!targets.length) return;
+        const answer = await Dialog.buttons(
+          emptying
+            ? t("library.emptyTrashTitle")
+            : targets.length === 1
+              ? t("library.deleteTitle", { title: targets[0].title })
+              : t("library.deleteManyTitle", { count: targets.length }),
+          emptying ? t("library.emptyTrashHint", { count: targets.length }) : t("library.deleteHint"),
+          [
+            { id: "cancel", label: t("library.lookup.cancel"), variant: "ghost" },
+            {
+              id: "delete",
+              label: t(emptying ? "library.emptyTrash" : "library.deletePermanently"),
+              variant: "destructive",
+            },
+          ],
+        );
+        if (answer !== "delete" || !(await closeTabsIn(targets.map((item) => item.dir)))) return;
+        await deleteTrashedItems(
+          root,
+          targets.map((item) => item.key),
+        );
+        toast.success(t("library.deleted", { count: targets.length }));
+      }),
+  };
+  const emptyTrash = () =>
+    actions.deleteForever(
+      (snapshot?.items ?? []).filter((item) => item.trashed),
+      true,
+    );
+
+  // 和文件栏一样用指针事件拖：Windows 上系统的拖放目标会吃掉 HTML5 的拖放事件
+  const startDrag = (event: PointerEvent<HTMLElement>, key: string) => {
+    if (event.button !== 0 || scope.kind === "trash" || (event.target as Element).closest("button")) return;
+    const row = event.currentTarget;
+    const { pointerId, clientX: startX, clientY: startY } = event;
+    const keys = picked.includes(key) ? picked : [key];
+    const title = items.find((item) => item.key === key)?.title ?? "";
+    let dragging = false;
+    let last: ItemDrag | undefined;
+    const collectionAt = (x: number, y: number) =>
+      document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-library-collection]")?.dataset.libraryCollection;
+    const show = (next: ItemDrag | undefined) => {
+      last = next;
+      setDrag(next);
+    };
+    const onMove = (move: globalThis.PointerEvent) => {
+      if (move.pointerId !== pointerId) return;
+      if (!dragging) {
+        if (Math.hypot(move.clientX - startX, move.clientY - startY) < 5) return;
+        dragging = true;
+        row.setPointerCapture(pointerId);
+        if (!picked.includes(key)) setSelected(key);
+      }
+      show({
+        count: keys.length,
+        title,
+        x: move.clientX,
+        y: move.clientY,
+        target: collectionAt(move.clientX, move.clientY),
+        move: move.altKey,
+      });
+    };
+    const finish = (drop: globalThis.PointerEvent | null) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKey, true);
+      show(undefined);
+      if (!dragging) return;
+      // 松手后浏览器还会补一次点击，别让它把多选变回单选
+      draggedJustNow.current = true;
+      setTimeout(() => {
+        draggedJustNow.current = false;
+      }, 0);
+      const target = drop && collectionAt(drop.clientX, drop.clientY);
+      if (target) actions.addTo(keys, target, drop.altKey);
+    };
+    const onUp = (up: globalThis.PointerEvent) => {
+      if (up.pointerId === pointerId) finish(up);
+    };
+    const onCancel = (cancel: globalThis.PointerEvent) => {
+      if (cancel.pointerId === pointerId) finish(null);
+    };
+    const onKey = (pressed: globalThis.KeyboardEvent) => {
+      if (!dragging) return;
+      if (pressed.key === "Escape" && pressed.type === "keydown") {
+        pressed.preventDefault();
+        pressed.stopPropagation();
+        finish(null);
+      } else if (last) show({ ...last, move: pressed.altKey });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKey, true);
+  };
   const choosePaper = async (matches: LibraryItem[]): Promise<LibraryItem | "cancel" | "new"> => {
     const answer = await Dialog.buttons(
       t("library.lookup.duplicateTitle"),
@@ -303,7 +523,7 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
       const fields = { ...found.fields, title: found.fields.title || name, collections: targetCollections };
       const item = await createItem(root, fields, pdf, choosePaper);
       if (!item) return;
-      setSelected(item.key);
+      reveal(item);
       if (found.source === "online") toast.success(t("library.lookup.found", { title: item.title }));
       else
         toast.warning(
@@ -338,7 +558,7 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
       };
       const item = await createItem(root, fields, getPdf, choosePaper);
       if (!item) return;
-      setSelected(item.key);
+      reveal(item);
       if (problem) {
         toast.warning(t("library.lookup.pdfFailed", { title: item.title, reason: libraryError(problem) }), {
           action: { label: t("library.lookup.openFolder"), onClick: () => void shellOpen(item.dir).catch(reportError) },
@@ -350,7 +570,7 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
       const title = await Dialog.input(t("library.newItemTitle"), "", { placeholder: t("library.fields.title") });
       if (!title?.trim()) return;
       const item = await createItem(root, { title: title.trim(), collections: targetCollections });
-      setSelected(item.key);
+      reveal(item);
     });
   const scopeLabel =
     scope.kind === "all"
@@ -405,6 +625,8 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
             }}
             run={run}
             onChangeRoot={onChangeRoot}
+            dropTarget={drag?.target}
+            onEmptyTrash={emptyTrash}
           />
           <TagPane snapshot={snapshot} counts={counts} selected={tags} onChange={setTags} />
         </aside>
@@ -473,6 +695,11 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
               #{tag}
             </FilterChip>
           ))}
+          {scope.kind === "trash" && !!counts?.trashed && (
+            <button type="button" className="hover:text-destructive ml-auto shrink-0" onClick={emptyTrash}>
+              {t("library.emptyTrash")}
+            </button>
+          )}
         </div>
         <ItemTable
           items={items}
@@ -484,8 +711,14 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
                 : { key, direction: "asc" },
             )
           }
-          selected={selected}
-          onSelect={setSelected}
+          picked={picked}
+          onSelect={select}
+          onSelectAll={() => setMarked(items.map((item) => item.key))}
+          onDragStart={startDrag}
+          draggedJustNow={draggedJustNow}
+          collections={snapshot?.collections ?? []}
+          fromCollection={fromCollection}
+          actions={actions}
           expanded={expanded}
           onToggle={(key) =>
             setExpanded((old) => {
@@ -529,6 +762,11 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
               collections={snapshot?.collections ?? []}
               run={run}
             />
+          ) : picked.length > 1 ? (
+            <div className="flex flex-col items-center gap-5 px-5 py-14">
+              <Files className="text-muted-foreground/50 size-10" strokeWidth={1.25} />
+              <p className="text-muted-foreground text-sm">{t("library.selectedCount", { count: picked.length })}</p>
+            </div>
           ) : (
             <Overview
               counts={counts}
@@ -538,6 +776,36 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
           )}
         </aside>
       )}
+      {drag &&
+        createPortal(
+          <div
+            className="bg-popover text-popover-foreground pointer-events-none fixed z-[9999] flex max-w-72 items-center gap-2 rounded-md border px-2 py-1 text-xs shadow-md"
+            style={{ left: drag.x + 12, top: drag.y + 8 }}
+          >
+            {drag.count > 1 ? (
+              <span className="bg-primary text-primary-foreground rounded-full px-1.5 text-[11px] tabular-nums">
+                {drag.count}
+              </span>
+            ) : (
+              <FileText className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">
+              {drag.target
+                ? t(drag.move && fromCollection ? "library.dragMove" : "library.dragAdd", {
+                    name: collectionName(drag.target),
+                  })
+                : drag.count > 1
+                  ? t("library.footer", { count: drag.count })
+                  : drag.title}
+            </span>
+            {drag.target && fromCollection && !drag.move && (
+              <span className="text-muted-foreground shrink-0">
+                {t("library.dragMoveHint", { key: isMac ? "⌥" : "Alt" })}
+              </span>
+            )}
+          </div>,
+          document.body,
+        )}
       {syncOpen && snapshot && (
         <ZoteroSyncDialog
           snapshot={snapshot}
@@ -624,6 +892,8 @@ function CollectionPane({
   onScope,
   run,
   onChangeRoot,
+  dropTarget,
+  onEmptyTrash,
 }: {
   root: string;
   snapshot?: LibrarySnapshot;
@@ -632,10 +902,14 @@ function CollectionPane({
   onScope: (scope: Scope) => void;
   run: (task: () => Promise<unknown>) => void;
   onChangeRoot: () => void;
+  /** 正拖着文献经过的那个分类：亮起来，表示松手会放进去 */
+  dropTarget?: string;
+  onEmptyTrash: () => void;
 }) {
   const t = useLibraryText();
   const tree = useMemo(() => collectionTree(snapshot?.collections ?? []), [snapshot]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [trashMenu, setTrashMenu] = useState(false);
   const add = (parent?: string) =>
     run(async () => {
       const name = await Dialog.input(t("library.newCollection"), parent ?? "", {
@@ -664,14 +938,33 @@ function CollectionPane({
       if (scope.kind === "collection" && (scope.path === path || scope.path.startsWith(`${path}/`)))
         onScope({ kind: "all" });
     });
-  const row = (key: string, active: boolean, depth: number, content: ReactNode, onClick: () => void) => (
+  const row = (
+    key: string,
+    active: boolean,
+    depth: number,
+    content: ReactNode,
+    onClick: () => void,
+    options: { collection?: string; onContextMenu?: () => void } = {},
+  ) => (
     <div
       key={key}
       role="button"
       tabIndex={0}
-      className={cn(PANE_ROW, active ? PANE_ACTIVE : PANE_IDLE)}
+      data-library-collection={options.collection}
+      className={cn(
+        PANE_ROW,
+        active ? PANE_ACTIVE : PANE_IDLE,
+        options.collection && options.collection === dropTarget && "bg-primary/15 ring-primary/60 ring-1 ring-inset",
+      )}
       style={{ paddingLeft: 6 + depth * 14 }}
       onClick={onClick}
+      onContextMenu={
+        options.onContextMenu &&
+        ((event) => {
+          event.preventDefault();
+          options.onContextMenu!();
+        })
+      }
       onKeyDown={(event) => {
         if (event.key === "Enter") onClick();
       }}
@@ -743,6 +1036,7 @@ function CollectionPane({
             </DropdownMenu>
           </>,
           () => onScope({ kind: "collection", path: node.path }),
+          { collection: node.path },
         )}
         {open && node.children.map((child) => renderNode(child, depth + 1))}
       </div>
@@ -820,8 +1114,30 @@ function CollectionPane({
             <Trash2 className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
             <span className="truncate">{t("library.trash")}</span>
             {count(counts?.trashed)}
+            {/* 回收站里有东西时才有这个菜单：鼠标移上来点「…」，或在这一行上点右键 */}
+            {!!counts?.trashed && (
+              <DropdownMenu open={trashMenu} onOpenChange={setTrashMenu}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t("library.trashActions")}
+                    className="text-muted-foreground hover:text-foreground hidden size-4 shrink-0 items-center justify-center group-hover:flex data-[state=open]:flex"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <MoreHorizontal className="size-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem variant="destructive" onSelect={onEmptyTrash}>
+                    <Trash2 />
+                    {t("library.emptyTrash")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </>,
           () => onScope({ kind: "trash" }),
+          { onContextMenu: () => setTrashMenu(!!counts?.trashed) },
         )}
       </nav>
     </div>
@@ -887,8 +1203,14 @@ function ItemTable({
   items,
   sort,
   onSort,
-  selected,
+  picked,
   onSelect,
+  onSelectAll,
+  onDragStart,
+  draggedJustNow,
+  collections,
+  fromCollection,
+  actions,
   expanded,
   onToggle,
   root,
@@ -898,8 +1220,17 @@ function ItemTable({
   items: LibraryItem[];
   sort: Sort;
   onSort: (key: SortKey) => void;
-  selected: string;
-  onSelect: (key: string) => void;
+  /** 选中的文献，最后一个是当前这篇 */
+  picked: string[];
+  onSelect: (key: string, mode: SelectMode) => void;
+  onSelectAll: () => void;
+  onDragStart: (event: PointerEvent<HTMLElement>, key: string) => void;
+  /** 刚拖完松手的那一下：这时候的点击不算数 */
+  draggedJustNow: { current: boolean };
+  collections: string[];
+  /** 正在看的分类；不是在看某个分类时没有 */
+  fromCollection?: string;
+  actions: ItemActions;
   expanded: Set<string>;
   onToggle: (key: string) => void;
   root: string;
@@ -908,6 +1239,7 @@ function ItemTable({
 }) {
   const t = useLibraryText();
   const body = useRef<HTMLDivElement>(null);
+  const selected = picked.at(-1) ?? "";
   const grid = "grid grid-cols-[minmax(0,1fr)_minmax(0,12rem)_3.5rem_4.5rem_5.5rem] items-center gap-3";
   // 打开文献库时不等几百行全画完：先画第一屏，画出来后马上补上其余的
   const [whole, setWhole] = useState(items.length <= FIRST_SCREEN);
@@ -917,9 +1249,9 @@ function ItemTable({
     return () => clearTimeout(timer);
   }, [whole]);
   const rows = whole ? items : items.slice(0, FIRST_SCREEN);
-  // 右键菜单整张表共用一个（见 ItemMenu）：记着是哪一篇、鼠标点在哪
-  const [menu, setMenu] = useState<{ key: string; x: number; y: number; open: boolean }>();
-  const menuItem = menu && items.find((item) => item.key === menu.key);
+  // 右键菜单整张表共用一个（见 ItemMenu）：记着是哪几篇、鼠标点在哪
+  const [menu, setMenu] = useState<{ keys: string[]; x: number; y: number; open: boolean }>();
+  const menuItems = menu ? items.filter((item) => menu.keys.includes(item.key)) : [];
   useEffect(() => {
     if (selected)
       body.current?.querySelector(`[data-key="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -943,7 +1275,11 @@ function ItemTable({
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const next = items[Math.min(items.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))];
-      if (next) onSelect(next.key);
+      if (next) onSelect(next.key, event.shiftKey ? "range" : "one");
+    }
+    if (event.key.toLowerCase() === "a" && (isMac ? event.metaKey : event.ctrlKey)) {
+      event.preventDefault();
+      onSelectAll();
     }
     if (!item) return;
     if (event.key === "Enter") openItem(item);
@@ -970,7 +1306,7 @@ function ItemTable({
         {!items.length && <p className="text-muted-foreground px-6 py-10 text-center text-sm">{empty}</p>}
         {rows.map((item) => {
           const [TypeIcon, typeColor] = itemTypeIcon(item.itemType);
-          const active = item.key === selected;
+          const active = picked.includes(item.key);
           const open = expanded.has(item.key);
           return (
             <div key={item.key} data-key={item.key}>
@@ -983,11 +1319,16 @@ function ItemTable({
                   active ? "bg-primary/10" : "hover:bg-foreground/[0.04]",
                   item.trashed && "opacity-60",
                 )}
-                onClick={() => onSelect(item.key)}
+                onPointerDown={(event) => onDragStart(event, item.key)}
+                onClick={(event) => {
+                  if (!draggedJustNow.current) onSelect(item.key, clickMode(event));
+                }}
                 onDoubleClick={() => openItem(item)}
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  setMenu({ key: item.key, x: event.clientX, y: event.clientY, open: true });
+                  // 和访达一样：在选中的几篇上点右键，对这几篇一起操作；点在别的条目上，就改成只选它
+                  if (!active) onSelect(item.key, "one");
+                  setMenu({ keys: active ? picked : [item.key], x: event.clientX, y: event.clientY, open: true });
                 }}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -1012,11 +1353,7 @@ function ItemTable({
                   {item.authors.join("; ")}
                 </span>
                 <span className="text-foreground/75 tabular-nums">{item.year}</span>
-                <StatusPicker
-                  value={item.status}
-                  onPick={(status) => run(() => updateItem(root, item.key, { status }))}
-                  t={t}
-                />
+                <StatusPicker value={item.status} onPick={(status) => actions.setStatus([item.key], status)} t={t} />
                 <span className="flex items-center gap-1.5">
                   <AttachmentIcon
                     icon={FileText}
@@ -1058,14 +1395,17 @@ function ItemTable({
             </div>
           );
         })}
-        {menu && menuItem && (
+        {menu && menuItems.length > 0 && (
           <ItemMenu
-            item={menuItem}
+            items={menuItems}
             position={menu}
             open={menu.open}
             onClose={() => setMenu((current) => current && { ...current, open: false })}
             root={root}
             run={run}
+            collections={collections}
+            fromCollection={fromCollection}
+            actions={actions}
           />
         )}
       </div>
@@ -1235,23 +1575,44 @@ function StatusPicker({
   );
 }
 
-/** 条目的右键菜单。整张表共用一个，弹在鼠标按下的位置 */
+/** 把分类树排成从上到下的一列，记着每个分类缩进几层 */
+function flatCollections(nodes: CollectionNode[], depth = 0): { path: string; name: string; depth: number }[] {
+  return nodes.flatMap((node) => [
+    { path: node.path, name: node.name, depth },
+    ...flatCollections(node.children, depth + 1),
+  ]);
+}
+
+/**
+ * 条目的右键菜单。整张表共用一个，弹在鼠标按下的位置。
+ * 选了几篇再点右键时，只留对这几篇都能做的事：标状态、放进或移出分类、移到回收站、恢复、永久删除。
+ */
 function ItemMenu({
-  item,
+  items,
   position,
   open,
   onClose,
   root,
   run,
+  collections,
+  fromCollection,
+  actions,
 }: {
-  item: LibraryItem;
+  items: LibraryItem[];
   position: { x: number; y: number };
   open: boolean;
   onClose: () => void;
   root: string;
   run: (task: () => Promise<unknown>) => void;
+  collections: string[];
+  fromCollection?: string;
+  actions: ItemActions;
 }) {
   const t = useLibraryText();
+  const item = items.length === 1 ? items[0] : undefined;
+  const keys = items.map((value) => value.key);
+  const trashed = items.every((value) => value.trashed);
+  const list = useMemo(() => flatCollections(collectionTree(collections)), [collections]);
   return (
     <DropdownMenu open={open} onOpenChange={(next) => !next && onClose()}>
       <DropdownMenuTrigger asChild>
@@ -1259,56 +1620,107 @@ function ItemMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuGroup>
-          {item.pdfPath && (
+          {item?.pdfPath && (
             <DropdownMenuItem onSelect={() => void openDocumentFile(item.pdfPath!).catch(reportError)}>
               <FileText />
               {t("library.openPdf")}
             </DropdownMenuItem>
           )}
-          {item.pdfPath ? (
-            <BoardSubMenu
-              label={t("library.sendToBoard")}
-              onPick={(board) => {
-                onClose();
-                void sendPdfToBoard(item.pdfPath!, board).catch(reportError);
-              }}
-            />
-          ) : (
-            <span title={t("library.noPdfToBoard")} className="block">
-              <DropdownMenuItem disabled>
-                <LayoutDashboard />
-                {t("library.sendToBoard")}
-              </DropdownMenuItem>
-            </span>
+          {item &&
+            (item.pdfPath ? (
+              <BoardSubMenu
+                label={t("library.sendToBoard")}
+                onPick={(board) => {
+                  onClose();
+                  void sendPdfToBoard(item.pdfPath!, board).catch(reportError);
+                }}
+              />
+            ) : (
+              <span title={t("library.noPdfToBoard")} className="block">
+                <DropdownMenuItem disabled>
+                  <LayoutDashboard />
+                  {t("library.sendToBoard")}
+                </DropdownMenuItem>
+              </span>
+            ))}
+          {item && (
+            <DropdownMenuItem onSelect={() => void openDocumentFile(item.notePath).catch(reportError)}>
+              <NotebookPen />
+              {t("library.openNote")}
+            </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => void openDocumentFile(item.notePath).catch(reportError)}>
-            <NotebookPen />
-            {t("library.openNote")}
-          </DropdownMenuItem>
-          {!item.trashed && (
+          {item && !item.trashed && (
             <DropdownMenuItem onSelect={() => run(() => completeItem(root, item, t))}>
               <WandSparkles />
               {t("library.lookup.complete")}
             </DropdownMenuItem>
           )}
-          <DropdownMenuSeparator />
+          {item && <DropdownMenuSeparator />}
           {STATUSES.map((status) => (
-            <DropdownMenuItem key={status} onSelect={() => run(() => updateItem(root, item.key, { status }))}>
+            <DropdownMenuItem key={status} onSelect={() => actions.setStatus(keys, status)}>
               <span className={cn("mx-1 size-2 rounded-full", STATUS_DOT[status])} />
               {t("library.markAs", { status: t(`library.status.${status}`) })}
             </DropdownMenuItem>
           ))}
+          {!trashed && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <FolderPlus />
+                  {t("library.addToCollection")}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="max-h-80 max-w-72 min-w-44 overflow-y-auto">
+                  {!list.length && <DropdownMenuItem disabled>{t("library.noCollections")}</DropdownMenuItem>}
+                  {list.map(({ path, name, depth }) => {
+                    // 这几篇都已经在里面的分类打勾，不用再点
+                    const already = items.every((value) => value.collections.includes(path));
+                    return (
+                      <DropdownMenuItem
+                        key={path}
+                        disabled={already}
+                        title={path}
+                        style={{ paddingLeft: 8 + depth * 14 }}
+                        onSelect={() => {
+                          onClose();
+                          actions.addTo(keys, path);
+                        }}
+                      >
+                        <Folder />
+                        <span className="truncate">{name}</span>
+                        {already && <Check className="ml-auto" />}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              {fromCollection && (
+                <DropdownMenuItem onSelect={() => actions.removeFrom(keys)}>
+                  <FolderMinus />
+                  {t("library.removeFromCollection")}
+                </DropdownMenuItem>
+              )}
+            </>
+          )}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void shellOpen(item.dir).catch(reportError)}>
-            {t("files.revealInFinder")}
-          </DropdownMenuItem>
-          {item.trashed ? (
-            <DropdownMenuItem onSelect={() => run(() => restoreItem(root, item.key))}>
-              <RotateCcw />
-              {t("library.restore")}
+          {item && (
+            <DropdownMenuItem onSelect={() => void shellOpen(item.dir).catch(reportError)}>
+              {t("files.revealInFinder")}
             </DropdownMenuItem>
+          )}
+          {trashed ? (
+            <>
+              <DropdownMenuItem onSelect={() => actions.restore(keys)}>
+                <RotateCcw />
+                {t("library.restore")}
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => actions.deleteForever(items)}>
+                <Trash2 />
+                {t("library.deletePermanently")}
+              </DropdownMenuItem>
+            </>
           ) : (
-            <DropdownMenuItem variant="destructive" onSelect={() => run(() => trashItem(root, item.key))}>
+            <DropdownMenuItem variant="destructive" onSelect={() => actions.trash(keys)}>
               <Trash2 />
               {t("library.moveToTrash")}
             </DropdownMenuItem>
