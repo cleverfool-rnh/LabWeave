@@ -10,6 +10,12 @@ const mocks = vi.hoisted(() => ({
   trash: vi.fn(),
   open: vi.fn(),
   sendToBoard: vi.fn(),
+  restore: vi.fn(),
+  addTo: vi.fn(),
+  removeFrom: vi.fn(),
+  moveTo: vi.fn(),
+  deleteForever: vi.fn(),
+  buttons: vi.fn(),
   boards: [
     { key: "board-1", name: "主画布", folder: "", open: true },
     { key: "/r/notes/sub.prg", name: "实验推导", folder: "notes", open: false },
@@ -18,7 +24,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/core/service/Settings", () => ({
   Settings: { use: () => ["/lib", vi.fn()], literatureLibraryPath: "/lib" },
 }));
-vi.mock("@/components/ui/dialog", () => ({ Dialog: { input: vi.fn(), buttons: vi.fn() } }));
+vi.mock("@/components/ui/dialog", () => ({ Dialog: { input: vi.fn(), buttons: mocks.buttons } }));
+vi.mock("@/utils/platform", () => ({ isMac: false }));
+vi.mock("@tauri-apps/plugin-fs", () => ({ stat: vi.fn() }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -45,14 +53,18 @@ vi.mock("./Library", () => ({
   countLibrary: (snapshot: LibrarySnapshot) => ({
     total: snapshot.items.length,
     unfiled: snapshot.items.length,
-    trashed: 0,
+    trashed: snapshot.items.filter((item) => item.trashed).length,
     byStatus: { unread: snapshot.items.length, toRead: 0, reading: 0, read: 0 },
     byCollection: {},
     byTag: {},
   }),
   updateItem: mocks.update,
   trashItem: mocks.trash,
-  restoreItem: vi.fn(),
+  restoreItem: mocks.restore,
+  addItemsToCollection: mocks.addTo,
+  removeItemsFromCollection: mocks.removeFrom,
+  moveItemsToCollection: mocks.moveTo,
+  deleteTrashedItems: mocks.deleteForever,
   createItem: vi.fn(),
   createLibrary: vi.fn(),
   addCollection: vi.fn(),
@@ -93,8 +105,21 @@ async function show(count: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  for (const action of [mocks.update, mocks.trash, mocks.open, mocks.sendToBoard]) action.mockResolvedValue(undefined);
+  for (const action of [
+    mocks.update,
+    mocks.trash,
+    mocks.open,
+    mocks.sendToBoard,
+    mocks.restore,
+    mocks.addTo,
+    mocks.removeFrom,
+    mocks.moveTo,
+    mocks.deleteForever,
+  ])
+    action.mockResolvedValue(undefined);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // jsdom 没有 CSS.escape；选中一行后列表要靠它找到那一行滚过去
+  vi.stubGlobal("CSS", { escape: (value: string) => value });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -117,7 +142,6 @@ afterEach(async () => {
 
 describe("the literature list", () => {
   it("keeps the toolbar out of the list column, where its buttons used to cover the selected title", async () => {
-    vi.stubGlobal("CSS", { escape: (value: string) => value });
     mocks.snapshot = library(1);
     await act(async () => root.render(<LibraryView />));
     await act(async () => rows()[0].click());
@@ -225,5 +249,201 @@ describe("the literature list", () => {
         open: false,
       }),
     );
+  });
+});
+
+describe("selecting several papers, collections and the trash", () => {
+  const selectedRows = () =>
+    rows()
+      .filter((row) => row.getAttribute("aria-selected") === "true")
+      .map((row) => row.textContent!.match(/Paper \d/)![0]);
+  const click = (row: HTMLElement, keys: MouseEventInit = {}) =>
+    act(async () => row.dispatchEvent(new MouseEvent("click", { bubbles: true, ...keys })));
+  const rightClick = (row: HTMLElement) =>
+    act(async () =>
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2, clientX: 40, clientY: 60 })),
+    );
+  const pick = async (label: string) => {
+    const item = menuItems().find((entry) => entry.textContent === label)!;
+    await act(async () => item.click());
+  };
+  const treeRow = (label: string) =>
+    [...container.querySelectorAll<HTMLElement>('nav [role="button"]')].find((row) =>
+      row.textContent!.includes(label),
+    )!;
+  async function showLibrary(snapshot: Partial<LibrarySnapshot>) {
+    mocks.snapshot = { ...library(4), ...snapshot };
+    await act(async () => root.render(<LibraryView />));
+  }
+
+  it("adds with Ctrl, extends with Shift, and shows how many are selected instead of one paper's details", async () => {
+    await show(5);
+    await click(rows()[0]);
+    await click(rows()[2], { ctrlKey: true });
+    expect(selectedRows()).toEqual(["Paper 1", "Paper 3"]);
+    expect(container.textContent).toContain("library.selectedCount");
+    expect(container.querySelector('textarea[aria-label="library.fields.title"]')).toBeNull();
+
+    await click(rows()[4], { shiftKey: true });
+    expect(selectedRows()).toEqual(["Paper 3", "Paper 4", "Paper 5"]);
+    await click(rows()[3], { ctrlKey: true });
+    expect(selectedRows()).toEqual(["Paper 3", "Paper 5"]);
+
+    await click(rows()[1]);
+    expect(selectedRows()).toEqual(["Paper 2"]);
+    expect(container.querySelector('textarea[aria-label="library.fields.title"]')).not.toBeNull();
+    const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
+    await act(async () =>
+      list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true })),
+    );
+    expect(selectedRows()).toEqual(["Paper 2", "Paper 3"]);
+    await act(async () => list.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true })));
+    expect(selectedRows()).toHaveLength(5);
+  });
+
+  it("acts on every selected paper from the right-click menu and offers only what applies to all of them", async () => {
+    await showLibrary({ collections: ["AI", "AI/PDE", "Other"] });
+    await click(rows()[0]);
+    await click(rows()[2], { ctrlKey: true });
+    await rightClick(rows()[2]);
+    const labels = menuItems().map((item) => item.textContent);
+    expect(labels).not.toContain("library.openNote");
+    expect(labels).not.toContain("library.lookup.complete");
+    expect(labels).not.toContain("library.removeFromCollection");
+    expect(labels).toContain("library.addToCollection");
+
+    await act(async () =>
+      menuItems()
+        .find((item) => item.textContent === "library.addToCollection")!
+        .click(),
+    );
+    await vi.waitFor(() => expect(menuItems().map((item) => item.textContent)).toContain("PDE"));
+    await pick("PDE");
+    expect(mocks.addTo).toHaveBeenCalledWith("/lib", ["Paper1", "Paper3"], "AI/PDE");
+
+    await rightClick(rows()[0]);
+    await pick("library.moveToTrash");
+    await vi.waitFor(() =>
+      expect(mocks.trash.mock.calls).toEqual([
+        ["/lib", "Paper1"],
+        ["/lib", "Paper3"],
+      ]),
+    );
+
+    // 在没选中的那篇上点右键：改成只选它，只对它操作
+    await rightClick(rows()[1]);
+    expect(selectedRows()).toEqual(["Paper 2"]);
+    await pick("library.markAs");
+    expect(mocks.update).toHaveBeenCalledWith("/lib", "Paper2", { status: "unread" });
+  });
+
+  it("takes papers out of the collection being viewed and ticks the collections they are already in", async () => {
+    const items = [1, 2].map((index) => ({ ...paper(index), collections: ["AI"] }));
+    await showLibrary({ collections: ["AI", "Other"], items });
+    await click(treeRow("AI"));
+    await click(rows()[0]);
+    await click(rows()[1], { shiftKey: true });
+    await rightClick(rows()[0]);
+    await act(async () =>
+      menuItems()
+        .find((item) => item.textContent === "library.addToCollection")!
+        .click(),
+    );
+    await vi.waitFor(() => expect(menuItems().map((item) => item.textContent)).toContain("Other"));
+    expect(
+      menuItems()
+        .find((item) => item.textContent === "AI")!
+        .hasAttribute("data-disabled"),
+    ).toBe(true);
+    await pick("library.removeFromCollection");
+    expect(mocks.removeFrom).toHaveBeenCalledWith("/lib", ["Paper1", "Paper2"], "AI");
+  });
+
+  it("drops dragged papers on a collection: adds them, or moves them out of the viewed one with Alt held", async () => {
+    Element.prototype.setPointerCapture = vi.fn();
+    const items = [1, 2, 3].map((index) => ({ ...paper(index), collections: ["AI"] }));
+    await showLibrary({ collections: ["AI", "Other"], items });
+    const over = (target: Element | null) => {
+      document.elementFromPoint = () => target;
+    };
+    const drag = async (row: HTMLElement, target: Element | null, keys: MouseEventInit = {}) => {
+      over(target);
+      await act(async () =>
+        row.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 })),
+      );
+      await act(async () => window.dispatchEvent(new MouseEvent("pointermove", { clientX: 60, clientY: 40, ...keys })));
+      const ghost = document.body.lastElementChild!.textContent;
+      const highlighted = container.querySelector(".ring-1")?.textContent;
+      // 浏览器在松手的同一刻紧跟着补一次点击
+      await act(async () => {
+        window.dispatchEvent(new MouseEvent("pointerup", { clientX: 60, clientY: 40, ...keys }));
+        row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      return { ghost, highlighted };
+    };
+
+    await click(rows()[0]);
+    await click(rows()[1], { ctrlKey: true });
+    const added = await drag(rows()[1], treeRow("Other").querySelector("span"));
+    expect(added.ghost).toContain("library.dragAdd");
+    expect(added.highlighted).toContain("Other");
+    expect(mocks.addTo).toHaveBeenCalledWith("/lib", ["Paper1", "Paper2"], "Other");
+    // 松手后补来的那一下点击不算：两篇还都选着，拖动的浮标和高亮也收起来了
+    expect(selectedRows()).toEqual(["Paper 1", "Paper 2"]);
+    expect(container.querySelector(".ring-1")).toBeNull();
+
+    // 拖没选中的那篇：只拖它一篇
+    await drag(rows()[2], treeRow("Other"));
+    expect(mocks.addTo).toHaveBeenLastCalledWith("/lib", ["Paper3"], "Other");
+
+    // 松在不是分类的地方：什么都不做
+    mocks.addTo.mockClear();
+    await drag(rows()[0], treeRow("library.unfiled"));
+    await drag(rows()[0], null);
+    expect(mocks.addTo).not.toHaveBeenCalled();
+
+    // 正在看「AI」时按住 Alt 拖到「Other」：从 AI 移过去
+    await click(treeRow("AI"));
+    const moved = await drag(rows()[0], treeRow("Other"), { altKey: true });
+    expect(moved.ghost).toContain("library.dragMove");
+    expect(mocks.moveTo).toHaveBeenCalledWith("/lib", ["Paper1"], "AI", "Other");
+    expect(mocks.addTo).not.toHaveBeenCalled();
+  });
+
+  it("deletes for good only from the trash and only after the confirmation", async () => {
+    const items = [paper(1), { ...paper(2), trashed: true }, { ...paper(3), trashed: true }];
+    await showLibrary({ items });
+    await rightClick(rows()[0]);
+    expect(menuItems().map((item) => item.textContent)).not.toContain("library.deletePermanently");
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+
+    await rightClick(rows()[1]);
+    const labels = menuItems().map((item) => item.textContent);
+    expect(labels).toContain("library.restore");
+    expect(labels).not.toContain("library.addToCollection");
+    mocks.buttons.mockResolvedValueOnce("cancel");
+    await pick("library.deletePermanently");
+    expect(mocks.buttons).toHaveBeenCalledWith("library.deleteTitle", "library.deleteHint", expect.any(Array));
+    expect(mocks.deleteForever).not.toHaveBeenCalled();
+
+    await rightClick(rows()[1]);
+    mocks.buttons.mockResolvedValueOnce("delete");
+    await pick("library.deletePermanently");
+    await vi.waitFor(() => expect(mocks.deleteForever).toHaveBeenCalledWith("/lib", ["Paper2"]));
+
+    // 「清空回收站」只在看回收站、里面有东西时出现，一次删掉回收站里的全部
+    expect(container.textContent).not.toContain("library.emptyTrash");
+    await click(treeRow("library.trash"));
+    const empty = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "library.emptyTrash",
+    )!;
+    mocks.buttons.mockResolvedValueOnce("delete");
+    await act(async () => empty.click());
+    expect(mocks.buttons).toHaveBeenLastCalledWith(
+      "library.emptyTrashTitle",
+      "library.emptyTrashHint",
+      expect.any(Array),
+    );
+    await vi.waitFor(() => expect(mocks.deleteForever).toHaveBeenLastCalledWith("/lib", ["Paper2", "Paper3"]));
   });
 });

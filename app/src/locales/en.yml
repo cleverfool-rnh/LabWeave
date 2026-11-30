@@ -3220,9 +3220,12 @@ research:
       lookupMismatch: The DOI at the start of this PDF belongs to a different paper, so it was not used.
       lookupNoIdItem: This item has no DOI or arXiv number, and none was found in its PDF. Add one to the “doi” or “arxiv” line at the top of its note and try again.
       lookupNoPdf: No accessible PDF was found for this paper.
+      pdfReadFailed: This PDF could not be read. The file may be damaged.
+      pdfCopyNotAllowed: This PDF does not allow copying, so its text cannot be read.
       writeFailed: Saving failed. Files whose writes did not complete were preserved. Check disk space and permissions.
       fileChanged: Another application changed the file. Refresh and retry.
       partialWrite: The collection change failed and some items could not be restored. Refresh and check them without overwriting external edits.
+      deleteFailed: Could not delete. A file may be in use by another application. Close it and try again.
     changeFolder: Use another library folder
     libraryActions: Library actions
     all: My Library
@@ -3292,6 +3295,24 @@ research:
     markAs: "Mark as {{status}}"
     restore: Restore from Trash
     moveToTrash: Move to Trash
+    deletePermanently: Delete Permanently
+    emptyTrash: Empty Trash
+    trashActions: Trash actions
+    deleteTitle: "Permanently delete “{{title}}”?"
+    deleteManyTitle: "Permanently delete these {{count}} papers?"
+    deleteHint: Their notes, PDFs and other attachments will be removed from disk. This cannot be undone.
+    emptyTrashTitle: Empty the Trash?
+    emptyTrashHint: "The {{count}} papers in the Trash, with their notes, PDFs and other attachments, will be removed from disk. This cannot be undone."
+    deleted: "Permanently deleted {{count}} papers"
+    addToCollection: Add to Collection
+    noCollections: No collections yet
+    removeFromCollection: Remove from Collection
+    addedToCollection: "Added {{count}} papers to “{{name}}”"
+    movedToCollection: "Moved {{count}} papers to “{{name}}”"
+    dragAdd: "Add to “{{name}}”"
+    dragMove: "Move to “{{name}}”"
+    dragMoveHint: "Hold {{key}} to move"
+    selectedCount: "{{count}} papers selected"
     addValue: "Add {{label}}"
     removeValue: "Remove {{value}}"
     status:

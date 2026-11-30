@@ -1635,3 +1635,38 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 文案：`research.library.errors.lookup*`、`research.library.lookup.*` 几条改写，新增 `useExisting`、`openFolder`；`zh_TW.yml` 重新生成。
 - 测试：`Library.test.ts`、`LibraryLookup.test.ts` 加了合并、下载、按标题查的用例。
 - 由飞书 bug 机器人提的修复，Claude 审过后合入。
+
+### 133. 导入 PDF 时读不出文件自带的标题和作者（2026-11-30）
+
+- 原因：`app/src/core/research/PdfReaderWorker.ts` 里读 PDF 的后台程序只执行名单内的调用，名单漏了 `getMetadata`。`PdfTools.ts` 的 `readPdfHead`（导入文献时认这篇 PDF 用）正好要调它，所以从第 71 条（2026-11-13）加上这个功能起，真实程序里每次导入都报 `pdf.readFailed`，自动认标题没成功过。测试用的是假的读取器，没经过这张名单。
+- `PdfReaderWorker.ts`：名单补上 `getMetadata`。
+- `PdfReaderWorker.test.ts`：从 `PdfTools.ts` 的源码里找出它调的每一个读取器方法，逐个确认后台程序会执行，以后再加新调用漏了名单会直接测出来。
+- `LibraryView.tsx`：`libraryError` 认得 `pdf.*` 的错误代码。超时、有密码、文件太大用阅读器已有的说法；`pdf.readFailed`、`pdf.copyNotAllowed` 新增 `research.library.errors.pdfReadFailed`、`pdfCopyNotAllowed`。原来这些会直接显示成「文件操作失败：pdf.readFailed」。
+
+### 134. PDF 切到别的标签再切回来不重新加载，重新打开回到上次读到的地方（2026-11-30）
+
+- 原来分组里只画当前那一个标签页，切走时 PDF 阅读器整个卸载，切回来重新加载；恢复页码时缩放还没按阅读区宽度算好，滚到的位置不准，常常落回第 1 页，并把「读到第 1 页」记了下来。
+- 新增 `app/src/core/research/KeptPdfTabs.tsx`：每个分组里正在看的 PDF 和最近看过的几个（共 5 个）一直保持打开，不是当前标签的只是藏起来（`visibility: hidden` 加 `inert`），仍占着文档页的大小，页码、缩放、侧栏都不变。顺序固定，免得挪动页面元素丢了滚动位置。
+- `app/src/components/docked-area.tsx`：主区的分组和侧栏的分组都改成「当前标签不是 PDF 时照旧画它，PDF 交给 `KeptPdfTabs`」。藏着的 PDF 始终按文档页的位置摆，切到白板时不跟着变宽。
+- 新增 `app/src/core/research/PdfLastPosition.ts`：每篇 PDF 上次读到的页码和缩放记在本机（`localStorage` 的 `labweave.pdfPositions`，按路径记，最多 300 篇）。
+- `DocumentTab.tsx`：新建 PDF 标签时读出上次的位置；新增 `setPdfLocation`，翻页、缩放、从白板卡片跳过来、文件改名时都会记。
+- `PdfView.tsx`：
+  - 重新打开时，和卡片跳转一样等版面排稳后再滚一次到上次那页；这之前的换页不记；用户先点了、滚了、按了键，就不再代他滚。
+  - 卡片跳转改成先清掉目标再滚，滚动引起的换页会记成「现在读到这里」。
+- 测试：新增 `KeptPdfTabs.test.tsx`、`PdfLastPosition.test.ts`；`PdfView.test.tsx`、`DocumentTab.test.tsx` 加了对应用例。
+
+### 135. 文献库：多选、拖到分类、右键放进或移出分类、永久删除和清空回收站（2026-11-30）
+
+- 原来把文献放进分类只能在右栏手动输入分类名；列表一次只能选一篇；回收站只能恢复，不能删除。
+- `app/src/core/research/Library.ts`：
+  - 新增 `addItemsToCollection`、`removeItemsFromCollection`、`moveItemsToCollection`：一次改一批，中途失败把已经改的改回去（和改分类名共用 `writeTogether`）。
+  - 新增 `deleteTrashedItems`：永久删除回收站里的文献，整个条目文件夹一起删。每一篇动手前重读笔记确认还在回收站里，不在就报 `library.fileChanged`；先把文件夹改成临时名字再删，改名不成一个文件都不动，没删完就放回原处，报 `library.deleteFailed`。
+- `app/src/core/research/LibraryView.tsx`：
+  - 多选：⌘（Ctrl）点加选，Shift 点或 Shift 加上下键连选，⌘（Ctrl）A 全选。选了多篇时右栏显示选了几篇。
+  - 拖到左边的分类上是添加，正在看某个分类时按住 Option（Alt）拖是移动。用指针事件实现（Windows 上系统的拖放目标会吃掉 HTML5 的拖放事件），拖动时有浮标，经过的分类会亮。
+  - 右键菜单：新增「添加到分类」子菜单（已经在里面的打勾）、「从分类中移除」（正在看某个分类时）、回收站里的「永久删除」。选了多篇时只留对这几篇都能做的事。
+  - 回收站：左栏「回收站」一行的菜单（「…」或右键）和列表上方都有「清空回收站」。永久删除和清空都先确认，并先关掉这些文献开着的标签页。
+  - 导入、按编号添加、新建条目后，当前筛选条件会挡住新文献时先清掉筛选，保证选中并看得到它。
+  - 操作失败后也重读一遍文献库（批量操作可能已经做了一部分）。
+- 文案：`research.library` 下新增 `deletePermanently`、`emptyTrash`、`addToCollection`、`removeFromCollection` 等，`errors.deleteFailed`；`zh_TW.yml` 重新生成。
+- 测试：`Library.test.ts`、`LibraryView.test.tsx` 加了对应用例。

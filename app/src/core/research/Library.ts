@@ -713,27 +713,100 @@ async function changeCollections(
         ),
       );
     const manifestBytes = new TextEncoder().encode(JSON.stringify({ ...manifest.data, collections }, null, 2));
-    let written = 0;
-    try {
-      for (const plan of plans) {
-        await atomicWrite(canonical, plan.path, plan.updated, plan.original);
-        written++;
-      }
-      await atomicWrite(canonical, manifest.path, manifestBytes, manifest.bytes);
-    } catch (cause) {
-      const failures: unknown[] = [];
-      for (const plan of plans.slice(0, written).reverse()) {
-        try {
-          await atomicWrite(canonical, plan.path, plan.original, plan.updated);
-        } catch (error) {
-          failures.push(error);
-        }
-      }
-      // Rollback also checks the current bytes, so another application's edits are never deliberately overwritten.
-      if (failures.length) throw new AggregateError([cause, ...failures], "library.partialWrite", { cause });
-      throw cause;
-    }
+    await writeTogether(canonical, [
+      ...plans,
+      { path: manifest.path, original: manifest.bytes, updated: manifestBytes },
+    ]);
     return snapshotAt(canonical);
+  });
+}
+
+/** 按顺序写一批文件；中途失败就把已经写好的改回去，有改不回去的报 partialWrite */
+async function writeTogether(
+  root: string,
+  plans: { path: string; original: Uint8Array; updated: Uint8Array }[],
+): Promise<void> {
+  let written = 0;
+  try {
+    for (const plan of plans) {
+      await atomicWrite(root, plan.path, plan.updated, plan.original);
+      written++;
+    }
+  } catch (cause) {
+    const failures: unknown[] = [];
+    for (const plan of plans.slice(0, written).reverse()) {
+      try {
+        await atomicWrite(root, plan.path, plan.original, plan.updated);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    // Rollback also checks the current bytes, so another application's edits are never deliberately overwritten.
+    if (failures.length) throw new AggregateError([cause, ...failures], "library.partialWrite", { cause });
+    throw cause;
+  }
+}
+
+/** 给一批文献改分类：要么都改成，要么都不改 */
+function editItemCollections(root: string, keys: string[], edit: (current: string[]) => string[]): Promise<void> {
+  return writeLibrary(root, async (canonical) => {
+    const plans: { path: string; original: Uint8Array; updated: Uint8Array }[] = [];
+    for (const key of new Set(keys)) {
+      const { notePath } = itemPaths(canonical, key);
+      await checkedPath(canonical, notePath);
+      const original = await readFile(notePath);
+      const current = libraryMetadata(parseLibraryYaml(splitLibraryNote(original).yaml).values, key).collections;
+      const collections = [...new Set(edit(current))];
+      if (collections.length === current.length && collections.every((value, index) => value === current[index]))
+        continue;
+      plans.push({ path: notePath, original, updated: updateLibraryNote(original, { collections }) });
+    }
+    await writeTogether(canonical, plans);
+  });
+}
+
+/** 把一批文献加进一个分类，原来所在的分类不变（和 Zotero 把条目拖到分类上一样） */
+export async function addItemsToCollection(root: string, keys: string[], path: string): Promise<void> {
+  collectionPath(path);
+  await editItemCollections(root, keys, (current) => [...current, path]);
+}
+
+/** 把一批文献从一个分类里拿掉：连它下面的子分类一起，文献本身还在 */
+export async function removeItemsFromCollection(root: string, keys: string[], path: string): Promise<void> {
+  collectionPath(path);
+  await editItemCollections(root, keys, (current) => current.filter((value) => !inCollection(value, path)));
+}
+
+/** 把一批文献从一个分类移到另一个分类 */
+export async function moveItemsToCollection(root: string, keys: string[], from: string, to: string): Promise<void> {
+  collectionPath(from);
+  collectionPath(to);
+  await editItemCollections(root, keys, (current) => [...current.filter((value) => !inCollection(value, from)), to]);
+}
+
+/**
+ * 永久删除回收站里的文献：整个条目文件夹（笔记、PDF、译文、批注）一起删掉，不能恢复。
+ * 每一篇动手前都重新读一遍笔记，确认它还在回收站里；不在的不删，报 fileChanged。
+ * 先把文件夹改成临时名字再删：改名不成（比如 Windows 上 PDF 正被别的程序开着）就一个文件都没动。
+ */
+export function deleteTrashedItems(root: string, keys: string[]): Promise<void> {
+  return writeLibrary(root, async (canonical) => {
+    for (const key of new Set(keys)) {
+      const { dir, notePath } = itemPaths(canonical, key);
+      await checkedPath(canonical, notePath);
+      if (!libraryMetadata(await readHeader(notePath), key).trashed) throw new Error("library.fileChanged");
+      const doomed = `${dir.slice(0, dir.lastIndexOf("/"))}/.library-${crypto.randomUUID()}.tmp`;
+      await checkedPath(canonical, doomed, true);
+      await checkedPath(canonical, dir);
+      try {
+        await rename(dir, doomed);
+        await remove(doomed, { recursive: true });
+      } catch (cause) {
+        // 没删完：剩下的放回原处，还能在回收站里看到它、再删一次
+        if ((await exists(doomed)) && !(await exists(dir))) await rename(doomed, dir);
+        throw new Error("library.deleteFailed", { cause });
+      }
+    }
   });
 }
 
