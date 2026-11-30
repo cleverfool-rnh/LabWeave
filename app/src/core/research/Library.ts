@@ -20,6 +20,7 @@ import {
   type LibraryItemPatch,
   type ReadStatus,
 } from "./LibraryFormat";
+import { lookupChanges, matchingPapers } from "./LibraryLookup";
 
 export type { CreateLibraryItemFields, LibraryItemFields, LibraryItemPatch, ReadStatus } from "./LibraryFormat";
 
@@ -522,21 +523,76 @@ function suffix(number: number): string {
   return result;
 }
 
-/** pdf 可以是磁盘上一个 PDF 的路径（复制进来），也可以是刚从网上下回来的内容（直接写进去，不落临时文件） */
+type ImportPdf = string | Uint8Array | (() => Promise<Uint8Array | undefined>);
+type ChoosePaper = (matches: LibraryItem[]) => Promise<LibraryItem | "new" | "cancel">;
+
+const hasOriginalPdf = (item: LibraryItem) => !!item.pdfPath && !isTranslatedName(item.pdfPath.split("/").at(-1)!);
+
+async function mergePaper(
+  root: string,
+  key: string,
+  fields: CreateLibraryItemFields,
+  pdf?: string | Uint8Array,
+): Promise<LibraryItem> {
+  // 用户确认或下载期间，其他程序可能改过条目。
+  const item = await readItem(root, key);
+  const original = await readFile(await checkedPath(root, item.notePath));
+  const current = libraryMetadata(parseLibraryYaml(splitLibraryNote(original).yaml).values, key);
+  if (!matchingPapers([current], fields).length) throw new Error("library.fileChanged");
+  const { fill } = lookupChanges(current, fields);
+  if (fields.collections?.length) fill.collections = [...new Set([...current.collections, ...fields.collections])];
+  const name = pdf && !hasOriginalPdf(item) ? `${key}.pdf` : undefined;
+  const updated = updateLibraryNote(original, fill, name);
+  await atomicWrite(root, item.notePath, updated, original);
+  if (name && pdf) {
+    const target = `${item.dir}/${name}`;
+    try {
+      if (typeof pdf === "string") await copyInto(pdf, root, target);
+      else await atomicWrite(root, target, pdf, null);
+    } catch (error) {
+      await atomicWrite(root, item.notePath, original, updated);
+      throw error;
+    }
+  }
+  return readItem(root, key);
+}
+
 export function createItem(
   root: string,
   fields: CreateLibraryItemFields,
   pdf?: string | Uint8Array,
-): Promise<LibraryItem> {
+): Promise<LibraryItem>;
+export function createItem(
+  root: string,
+  fields: CreateLibraryItemFields,
+  pdf: ImportPdf,
+  choosePaper: ChoosePaper,
+): Promise<LibraryItem | undefined>;
+export function createItem(
+  root: string,
+  fields: CreateLibraryItemFields,
+  input?: ImportPdf,
+  choosePaper?: ChoosePaper,
+): Promise<LibraryItem | undefined> {
   return writeLibrary(root, async (canonical) => {
     validateLibraryPatch(fields);
-    await readManifest(canonical);
-    let source: string | undefined;
-    if (typeof pdf === "string" && pdf) {
-      source = absolutePath(pdf);
+    let existing: LibraryItem | undefined;
+    if (choosePaper) {
+      const matches = matchingPapers((await snapshotAt(canonical)).items, fields);
+      if (matches.length) {
+        const choice = await choosePaper(matches);
+        if (choice === "cancel") return;
+        if (choice !== "new") existing = choice;
+      }
+    } else await readManifest(canonical);
+    let pdf: string | Uint8Array | undefined;
+    if (!existing || !hasOriginalPdf(existing)) pdf = typeof input === "function" ? await input() : input;
+    const source = typeof pdf === "string" && pdf ? absolutePath(pdf) : undefined;
+    if (source) {
       const info = await lstat(source);
       if (!/\.pdf$/i.test(source) || !info.isFile || info.isSymlink) throw new Error("library.pathNotAllowed");
     }
+    if (existing) return mergePaper(canonical, existing.key, fields, source ?? pdf);
     // These headings are the plugin's on-disk template, independent of the application's UI language.
     const meta = {
       ...fields,

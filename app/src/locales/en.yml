@@ -3214,12 +3214,12 @@ research:
       collectionNotFound: The collection no longer exists. Refresh and retry.
       itemsHaveErrors: Some items cannot be read. Repair them before renaming or removing collections.
       readFailed: Cannot read this item. Check the file and permissions.
-      lookupNotFound: No paper was found for this identifier. Check it and try again.
-      lookupNetwork: Cannot reach Crossref or arXiv. Check your network and try again.
+      lookupNotFound: No unique paper was found for this identifier or title.
+      lookupNetwork: Could not reach the paper's source. Check your network and try again.
       lookupNoId: No DOI or arXiv number was recognised.
       lookupMismatch: The DOI at the start of this PDF belongs to a different paper, so it was not used.
       lookupNoIdItem: This item has no DOI or arXiv number, and none was found in its PDF. Add one to the “doi” or “arxiv” line at the top of its note and try again.
-      lookupNoPdf: arXiv did not return a PDF for this paper.
+      lookupNoPdf: No accessible PDF was found for this paper.
       writeFailed: Saving failed. Files whose writes did not complete were preserved. Check disk space and permissions.
       fileChanged: Another application changed the file. Refresh and retry.
       partialWrite: The collection change failed and some items could not be restored. Refresh and check them without overwriting external edits.
@@ -3244,18 +3244,19 @@ research:
     newItem: New item
     newItemTitle: New item
     importPdf: Import PDF
-    importTitle: Import PDF
+    importTitle: Choose a PDF to look up by identifier or title
     addById: Add by DOI or arXiv number
-    addByIdHint: Paste a DOI, an arXiv number or their URL to fetch the title, authors, year and abstract. For arXiv papers the PDF is downloaded too. Only the identifier is sent.
+    addByIdHint: Paste a DOI, an arXiv number or their URL to fetch the paper's details and download its PDF when available.
     addByIdPlaceholder: 10.1038/… or 2406.17763 or https://arxiv.org/abs/…
     lookup:
       reading: "Recognising “{{name}}”…"
       searching: Looking this paper up…
       found: "Recognised: {{title}}"
-      fromPdf: This paper could not be looked up online, so the title stored in the PDF was used. Fill in the rest in the right-hand panel.
-      none: This PDF was not recognised, so its file name is used as the title. Fill in the details in the right-hand panel, or use “Add by DOI or arXiv number”.
+      fromPdf: Only the details stored in the PDF were available. You can fill in missing fields in the right-hand panel.
+      none: This PDF was not recognised. You can fill in missing fields in the right-hand panel or look up the paper by DOI or arXiv number.
       duplicateTitle: This paper is already in the library
-      duplicateDescription: "“{{title}}” is already in the library. Add another copy?"
+      duplicateDescription: Use an existing item to fill in missing details and attach the PDF if needed.
+      useExisting: Use existing item
       addAnyway: Add anyway
       cancel: Cancel
       complete: Fill in details online
@@ -3268,8 +3269,9 @@ research:
       willFill: "Empty fields that will also be filled in: {{fields}}"
       fillOnly: Only fill empty fields
       useFound: Use what was found
-      downloading: Downloading the PDF from arXiv…
-      pdfFailed: "“{{title}}” was added, but its PDF could not be downloaded: {{reason}}"
+      downloading: Downloading the PDF…
+      pdfFailed: "The details for “{{title}}” were saved. {{reason}} You can copy a PDF into the item's folder."
+      openFolder: Open item folder
     refresh: Refresh
     info: Info
     searchPlaceholder: Search this list (title / author / venue / tag / DOI)

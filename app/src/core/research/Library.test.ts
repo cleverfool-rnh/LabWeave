@@ -87,6 +87,7 @@ import {
   updateItem,
   preloadLibrary,
   useLibrary,
+  type LibraryItem,
   type LibrarySnapshot,
   type LibraryState,
 } from "./Library";
@@ -346,6 +347,70 @@ describe("atomic writes and imports", () => {
     expect(await disk.readFile(item.pdfPath!)).toEqual(Buffer.from(smallPdf));
     expect(await disk.readFile(item.notePath, "utf8")).toContain('pdf: "Lovelace2024Downloaded.pdf"');
     expect((await disk.readdir(join(root, "条目"))).some((name) => name.startsWith("."))).toBe(false);
+  });
+
+  it("attaches a later local PDF to its DOI record, preserving the note and the existing details", async () => {
+    const first = await createItem(root, {
+      title: "Edited title",
+      doi: "https://doi.org/10.1000/EXAMPLE",
+      status: "reading",
+      collections: ["A"],
+    });
+    await disk.appendFile(first.notePath, "\nExtra note text\n");
+    const source = join(outside, "local.pdf");
+    await disk.writeFile(source, smallPdf);
+    const choose = vi.fn(async (matches: LibraryItem[]) => matches[0]);
+    const fields = { title: "Published title", doi: "10.1000/example", year: "2024", collections: ["B"] };
+    const saved = await createItem(root, fields, source, choose);
+    expect(choose.mock.calls[0][0].map((match) => match.dir)).toEqual([first.dir]);
+    expect(saved).toMatchObject({
+      key: first.key,
+      title: "Edited title",
+      status: "reading",
+      year: "2024",
+      collections: ["A", "B"],
+      frontmatter: { pdf: `${first.key}.pdf` },
+    });
+    expect(await disk.readFile(saved!.pdfPath!)).toEqual(Buffer.from(smallPdf));
+    expect(await disk.readFile(first.notePath, "utf8")).toContain("\nExtra note text\n");
+    expect((await loadLibrary(root)).items).toHaveLength(1);
+  });
+
+  it("fills an earlier PDF record by title without downloading or replacing its attachment", async () => {
+    const first = await createItem(root, { title: "A Sample Paper" }, smallPdf);
+    const other = await createItem(root, { title: "A Sample Paper", doi: "10.1000/different" });
+    const removed = await createItem(root, { title: "A Sample Paper" });
+    await trashItem(root, removed.key);
+    const download = vi.fn(async () => undefined);
+    const choose = vi.fn(async (matches: LibraryItem[]) => matches[0]);
+    const fields = { title: "A sample paper.", doi: "10.1000/example", authors: ["Example Group"], year: "2024" };
+    const saved = await createItem(root, fields, download, choose);
+    expect(choose.mock.calls[0][0].map((match) => match.key)).toEqual([first.key]);
+    expect(saved).toMatchObject({
+      key: first.key,
+      pdfPath: first.pdfPath,
+      doi: fields.doi,
+      authors: fields.authors,
+      year: fields.year,
+    });
+    expect(download).not.toHaveBeenCalled();
+    expect(await disk.readFile(saved!.pdfPath!)).toEqual(Buffer.from(smallPdf));
+    expect((await loadLibrary(root)).items.map((item) => item.key)).toEqual([first.key, other.key, removed.key]);
+  });
+
+  it("leaves a matched record intact on cancellation or a failed attachment copy", async () => {
+    const fields = { title: "Sample", doi: "10.1000/sample" };
+    const first = await createItem(root, fields);
+    const original = await disk.readFile(first.notePath);
+    const source = join(outside, "sample.pdf");
+    await disk.writeFile(source, smallPdf);
+    expect(await createItem(root, fields, source, async () => "cancel")).toBeUndefined();
+    vi.mocked(fs.copyFile).mockRejectedValueOnce(new Error("copy failed"));
+    await expect(createItem(root, { ...fields, year: "2024" }, source, async ([match]) => match)).rejects.toThrow(
+      "library.writeFailed",
+    );
+    expect(await disk.readFile(first.notePath)).toEqual(original);
+    expect(await disk.readdir(first.dir)).toEqual([`${first.key}.md`]);
   });
 
   it("cleans up failed imports without publishing an incomplete item", async () => {
