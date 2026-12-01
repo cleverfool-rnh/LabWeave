@@ -1681,3 +1681,9 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `app/src/core/research/LibraryView.tsx`：加这两个按钮；「仅本级」下一篇都没有、子分类里有时，空白处提示去「全部」看；底栏篇数后面标「仅本级」。
 - 文案：新增 `research.library.levels.*`；`zh_TW.yml` 重新生成。
 - 测试：`Library.test.ts`、`LibraryView.test.tsx` 各加一条。
+
+### 137. 文献库：左栏「我的文库」「未分类条目」「回收站」三行和分类行一样高（2026-11-30）
+
+- 原来分类一多、左栏需要滚动时，这三行会比分类行矮一截（28 像素被压到约 18 像素）。
+- 原因：左栏是会滚动的竖排弹性布局，这三行直接放在里面、又允许被压缩；分类行外面各包着一层，压不动。
+- `app/src/core/research/LibraryView.tsx`：左栏行的样式 `PANE_ROW` 加 `shrink-0`。
