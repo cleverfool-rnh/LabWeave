@@ -1692,3 +1692,9 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 
 - `ui-polish` 快进合进 `main`，内容是 0.3.0 加上第 130～137 条。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.0` 改成 `0.3.1`。先在 `7c9ce4c9` 里写成了 `0.4.0`，这版没有大改动，下一个提交改回 `0.3.1`；`0.4.0` 没有发布。
+
+### 139. 打包：安装包里不再带打包电脑上的路径（2026-12-01）
+
+- 原来本机打的 Mac 安装包里，Rust 依赖库的报错位置写的是打包那台电脑上的绝对路径（`~/.cargo/registry/…` 一类，0.3.1 里有 700 来条），会露出用户名或磁盘名。
+- `app/scripts/tauri_build.js`（`pnpm build` 打包时走它）：调 `tauri build` 前加 `--remap-path-prefix`，把用户目录、仓库目录、Cargo 和 Rustup 的目录换成 `~`、`/labweave`、`/cargo`、`/rustup`。用 `CARGO_ENCODED_RUSTFLAGS` 传，并保留原有的 `RUSTFLAGS`。
+- 只影响报错信息里显示的路径，程序行为不变。GitHub 上打 Windows 包不走这个脚本，那边的路径是云端机器的，不涉及个人信息。
