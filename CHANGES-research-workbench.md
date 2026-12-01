@@ -1687,3 +1687,8 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 原来分类一多、左栏需要滚动时，这三行会比分类行矮一截（28 像素被压到约 18 像素）。
 - 原因：左栏是会滚动的竖排弹性布局，这三行直接放在里面、又允许被压缩；分类行外面各包着一层，压不动。
 - `app/src/core/research/LibraryView.tsx`：左栏行的样式 `PANE_ROW` 加 `shrink-0`。
+
+### 138. 0.4.0 内测版（2026-11-30）
+
+- `ui-polish` 快进合进 `main`，内容是 0.3.0 加上第 130～137 条。
+- `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.0` 改成 `0.4.0`。
