@@ -253,7 +253,8 @@ async function closeTabsIn(dirs: string[]): Promise<boolean> {
   return true;
 }
 
-const PANE_ROW = "group flex h-7 min-w-0 items-center gap-1.5 rounded-md pr-1.5 text-[13px] select-none";
+// 左栏是会滚动的竖排弹性布局，不加 shrink-0 时分类一多，直接放在里面的「我的文库」「未分类条目」「回收站」会被压矮
+const PANE_ROW = "group flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-md pr-1.5 text-[13px] select-none";
 const PANE_IDLE = "text-foreground/80 hover:bg-foreground/[0.05]";
 const PANE_ACTIVE = "bg-foreground/[0.08] text-foreground";
 
