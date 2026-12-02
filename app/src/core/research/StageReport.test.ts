@@ -259,43 +259,43 @@ describe("turning what was ticked into numbered materials", () => {
     const noted = (
       id: string,
       title: string,
-      section: "done" | "todo" | "notes" | "next",
+      kind: "task" | "note",
       more: Partial<NonNullable<ReviewItem["record"]>> & { text?: string } = {},
     ): ReviewItem => ({
       id: `record:${id}`,
       kind: "record",
       title,
       text: more.text ?? title,
-      record: { section, done: more.done ?? section === "done", links: more.links ?? [] },
+      record: { kind, done: more.done ?? false, tags: more.tags ?? [], links: more.links ?? [] },
     });
     const { evidence, conflicts } = await collectStageMaterials(
       input([
         card("c1"),
-        noted("1", "跑通了 B 方法", "done", { text: "在小数据上跑通了\n用的是新的损失" }),
-        noted("2", "换损失函数再跑一遍", "todo"),
-        noted("3", "读完那篇综述", "todo", { done: true }),
-        noted("4", "边界条件会炸", "notes"),
+        noted("1", "跑通了 B 方法", "task", { done: true, text: "在小数据上跑通了\n用的是新的损失" }),
+        noted("2", "换损失函数再跑一遍", "task", { text: "换损失函数再跑一遍 #实验", tags: ["实验"] }),
+        noted("3", "读完那篇综述", "task", { done: true }),
+        noted("4", "组会意见：先不扩数据集", "note"),
       ]),
       io,
     );
+    // 是任务还是备注、完成没有，写在标记里给 AI 看：没完成的不能写成做完了
     expect(evidence.map(({ id, label, byHand }) => [id, label, !!byHand])).toEqual([
       ["S1", "这次想讲的", false],
-      ["S2", "【手记·进展】跑通了 B 方法", true],
-      ["S3", "【手记·待办】换损失函数再跑一遍", true],
-      ["S4", "【手记·待办】读完那篇综述", true],
-      ["S5", "【手记·问题与决定】边界条件会炸", true],
+      ["S2", "【手记·任务·已完成】跑通了 B 方法", true],
+      ["S3", "【手记·任务·未完成】换损失函数再跑一遍", true],
+      ["S4", "【手记·任务·已完成】读完那篇综述", true],
+      ["S5", "【手记·备注】组会意见：先不扩数据集", true],
       ["S6", "B 方法的结果", false],
     ]);
     expect(evidence[1]).toMatchObject({
       path: "进展记录/2026-11-21 组会.md",
       text: "在小数据上跑通了\n用的是新的损失",
-      // 报告在 汇报/节点名/ 里，点了回到封存的那份记录
+      // 报告在 汇报/阶段名/ 里，点了回到封存的那份记录
       link: "../../进展记录/2026-11-21%20组会.md",
     });
-    // 勾没勾写给 AI 看：没做完的不能写成做完了
-    expect(evidence[2].text).toBe("换损失函数再跑一遍（还没做）");
-    expect(evidence[3].text).toBe("读完那篇综述（已经勾成做完）");
-    expect(evidence[4].text).toBe("边界条件会炸（还没解决）");
+    expect(evidence[2].text).toBe("换损失函数再跑一遍 #实验\n标签：实验");
+    expect(evidence[3].text).toBe("读完那篇综述");
+    expect(evidence[4].text).toBe("组会意见：先不扩数据集");
     expect(conflicts).toEqual([]);
   });
 
@@ -309,8 +309,9 @@ describe("turning what was ticked into numbered materials", () => {
             kind: "record",
             title: "对比了两种方法",
             record: {
-              section: "done",
+              kind: "task",
               done: true,
+              tags: [],
               links: [
                 { label: "结果卡片", href: "../白板.prg#node=c1" },
                 { label: "删掉的卡片", href: "../白板.prg#node=gone" },

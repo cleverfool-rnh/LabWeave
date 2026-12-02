@@ -27,8 +27,8 @@ import {
   recordPath,
   sealNodeRecord,
   type NodeRecord,
+  type RecordKind,
   type RecordLink,
-  type RecordSection,
 } from "./NodeRecord";
 import { compareSnapshots, readActivityLog, recordLink, type ReportSource } from "./ReportTools";
 import { ResearchFolder } from "./ResearchFolder";
@@ -61,8 +61,8 @@ export interface ReviewItem {
   counts?: Record<string, number>;
   /** 点了跳到哪 */
   link?: string;
-  /** 手填的记录：在哪一节、勾没勾、关联了什么 */
-  record?: { section: RecordSection; done: boolean; links: readonly RecordLink[] };
+  /** 手填的记录：任务还是备注、完成没有、打了什么标签、关联了什么 */
+  record?: { kind: RecordKind; done: boolean; tags: readonly string[]; links: readonly RecordLink[] };
 }
 
 /**
@@ -80,7 +80,7 @@ export function recordItems(root: string, record: NodeRecord | undefined, file: 
       title: item.summary || item.text.split("\n")[0],
       ...(item.text && { text: item.text }),
       link: recordLink(root, { file }),
-      record: { section: item.section, done: item.done, links: item.links },
+      record: { kind: item.kind, done: item.done, tags: item.tags, links: item.links },
     });
   }
   return [...listed.values()];

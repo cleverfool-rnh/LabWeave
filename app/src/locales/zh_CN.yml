@@ -4007,35 +4007,33 @@ research:
       noBoard: 这个阶段保存快照时还没有这块白板（或者它当时用的是别的名字）
   nodeRecord:
     float: 便签
-    toggleFloat: 便签：随手记待办、进展、问题和下一步
+    toggleFloat: 便签：记录任务和备注
     noProject: 先选一个项目，再用便签
-    short:
-      done: 进展
-      todo: 待办
-      notes: 问题
-      next: 下一步
-    section:
-      done: 进展
-      todo: 待办
-      notes: 问题与决定
-      next: 下一步
+    kind:
+      task: 任务
+      note: 备注
+    group:
+      open: 任务
+      finished: 已完成
+      note: 备注
+    state:
+      open: 未完成
+      finished: 已完成
     placeholder:
-      done: 做完了什么？敲一句，回车记下
-      todo: 要做什么？敲一句，回车记下
-      notes: 碰到什么问题、定了什么？回车记下
-      next: 下一步打算做什么？回车记下
+      task: 输入任务，按回车添加；#标签
+      note: 输入备注，按回车添加；#标签
     attach: 关联当前内容
     attachHint: 记的时候顺手挂上眼前的东西：选中的卡片、打开的论文那一页、正在看的笔记
     noContext: 眼前没有能关联的东西（要是项目里的白板、论文或笔记），这一条没挂链接
-    pending: "{{count}} 件待办"
+    pending: "{{count}} 项未完成"
     sinceNode: "本阶段第 {{days}} 天"
     noNode: 尚未总结
     empty: 还没记过东西。在上面敲一句，回车就记下了。
     more: "还有 {{count}} 条"
     less: 收起
     untitled: （没有文字）
-    markDone: "把「{{text}}」勾成做完"
-    markPending: "把「{{text}}」改回没做完"
+    markDone: "将「{{text}}」标记为已完成"
+    markPending: "将「{{text}}」标记为未完成"
     openFile: 打开记录文件
     minimize: 收起
     expand: 展开
@@ -4048,7 +4046,7 @@ research:
     imageCount: "{{count}} 张图"
     panel:
       title: 进展记录
-      subtitle: 上次阶段总结之后记的在「进行中」，阶段总结时封存成一份，未完成的带到下一阶段
+      subtitle: 上次阶段总结之后记的在「进行中」，阶段总结时封存成一份，未完成的任务带到下一阶段
       choose: 选择阶段
       current: 进行中
       sealed: 封存的，只能看
@@ -4057,17 +4055,16 @@ research:
       refresh: 刷新
       loading: 正在读记录
       emptyCurrent: 本阶段还没有记录。在下面填一条，或者用便签随手记。
-      emptySection:
-        done: 还没有进展
-        todo: 没有待办
-        notes: 没有问题和决定
-        next: 还没写下一步
+      emptyGroup:
+        open: 没有未完成的任务
+        finished: 没有已完成的任务
+        note: 没有备注
       addItem: 加一条
       editItem: 改这一条
       editItemNamed: "改「{{title}}」"
-      editHint: 只改这一条在文件里占的那几行，别的内容不动。它在哪一节不在这里改。
+      editHint: 只修改这一条在文件中占的行，其他内容不变。类型不能在这里修改。
       editConflict: 这份记录在别处改过了，这次的修改存不进去。把要留的内容复制出来，点「取消修改」后重新改。
-      itemSection: 记到哪一节
+      itemKind: 类型
       itemTitle: 标题
       titlePlaceholder: 标题（不填就从内容里提炼）
       itemDetails: 详细内容
@@ -4125,7 +4122,6 @@ research:
     removed: "另有 {{count}} 张删掉的，画布上留着淡影"
     elsewhere: 别的白板、论文和笔记
     records: 你记的
-    recordDone: 已勾完成
     boardCounts: "白板：新 {{added}} · 改 {{edited}} · 删 {{removed}}"
     paperCounts: "论文：{{annotations}} 条批注 · {{excerpts}} 段摘录"
     noteSaved: 笔记：改过

@@ -168,9 +168,9 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
         {item.kind !== "card" && (
           <span className="text-muted-foreground block text-[11px]">
             {item.kind === "record"
-              ? `${t(`nodeRecord.section.${item.record!.section}`)}${
-                  item.record!.section !== "done" && item.record!.done ? ` · ${t("stageReview.recordDone")}` : ""
-                }`
+              ? item.record!.kind === "note"
+                ? t("nodeRecord.kind.note")
+                : `${t("nodeRecord.kind.task")} · ${t(`nodeRecord.state.${item.record!.done ? "finished" : "open"}`)}`
               : item.kind === "note"
                 ? t("stageReview.noteSaved")
                 : t(`stageReview.${item.kind}Counts`, item.counts)}
