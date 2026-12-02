@@ -162,12 +162,12 @@ describe("turning what was ticked into numbered materials", () => {
       ["S5", "卡片之间的连线"],
       ["S6", "分组「实验」"],
     ]);
-    expect(evidence[0]).toMatchObject({ text: "这周主要试了 B 方法", path: "节点：2026-11-21 组会" });
+    expect(evidence[0]).toMatchObject({ text: "这周主要试了 B 方法", path: "阶段：2026-11-21 组会" });
     expect(evidence[0].link).toBeUndefined();
     expect(evidence[1]).toMatchObject({
       path: "白板.prg#c1",
       link: "rwb://c1",
-      text: "（上个节点以来改过的）\n边界条件会炸\n备注：要换损失函数\n所在分组：实验",
+      text: "（本阶段改过的）\n边界条件会炸\n备注：要换损失函数\n所在分组：实验",
     });
     expect(evidence[2].link).toBe("rwb://白板.prg#c2");
     expect(evidence[3].text).toBe("原文一段\n来源文件：论文/main.pdf 第 3 页");
@@ -233,7 +233,7 @@ describe("turning what was ticked into numbered materials", () => {
     expect(evidence.map(({ label, text, link }) => ({ label, text, link }))).toEqual([
       {
         label: "白板「另一块」",
-        text: "上个节点以来：新加 1 张、改了 1 张、删了 2 张。\n新加的：\n- 新想法｜试试 C 方法｜备注：周四讨论\n改过的：\n- （没有文字）\n（卡片太多，只列了一部分）",
+        text: "本阶段变更：新加 1 张、改了 1 张、删了 2 张。\n新加的：\n- 新想法｜试试 C 方法｜备注：周四讨论\n改过的：\n- （没有文字）\n（卡片太多，只列了一部分）",
         link: "rwb://另一块.prg",
       },
       { label: "main.pdf · 第 3 页", text: "这周划的一句\n批注：和我们的假设一致", link: "rwb://a1" },

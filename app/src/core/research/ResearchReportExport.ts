@@ -189,7 +189,7 @@ function slidesOf(document: ReportDocument): Slide[] {
   const references = citedEvidence(document)
     .map((item) => `[${item.id}] ${item.label}`)
     .flatMap((line) => wrapReportText(line));
-  paginate("材料来源", references, meta.snapshot ? `节点快照 ${meta.snapshot}` : meta.title);
+  paginate("材料来源", references, meta.snapshot ? `阶段快照 ${meta.snapshot}` : meta.title);
   if (document.warnings.length)
     paginate(
       "材料范围与待核对项",

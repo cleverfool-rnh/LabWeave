@@ -81,7 +81,7 @@ function fakeIo(replies: string[], failWrite?: (path: string) => boolean) {
 
 async function someMaterials() {
   const materials = collectReportMaterials();
-  materials.add({ path: "节点：2026-11-21 组会", label: "这次想讲的", text: "这周主要试了 B 方法" });
+  materials.add({ path: "阶段：2026-11-21 组会", label: "这次想讲的", text: "这周主要试了 B 方法" });
   const card = materials.add({
     path: "白板.prg#c1",
     label: "【进展】B 方法的结果",
@@ -246,7 +246,7 @@ describe("generating a report", () => {
       title: "2026-11-21 组会",
       snapshot: "2026-11-21 1030",
       used: [{ id: "S2", path: "白板.prg#c1", label: "【进展】B 方法的结果" }],
-      unused: [{ id: "S1", path: "节点：2026-11-21 组会", label: "这次想讲的" }],
+      unused: [{ id: "S1", path: "阶段：2026-11-21 组会", label: "这次想讲的" }],
     });
     expect(files.get(`${folder}/汇报.pptx`)!.slice(0, 2)).toEqual(new Uint8Array([80, 75]));
   });

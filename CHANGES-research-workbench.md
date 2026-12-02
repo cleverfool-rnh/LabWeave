@@ -1692,3 +1692,16 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 
 - `ui-polish` 快进合进 `main`，内容是 0.3.0 加上第 130～137 条。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.0` 改成 `0.3.1`。先在 `7c9ce4c9` 里写成了 `0.4.0`，这版没有大改动，下一个提交改回 `0.3.1`；`0.4.0` 没有发布。
+
+### 142. 名称统一：阶段小结改叫阶段总结（2026-12-02）
+
+分支 `canvas-tasks`。第 139～141 号在 `app-updater` 分支上，这里接着往后编。只换界面上的字和给 AI 的话，功能不变。
+
+- 对照：阶段小结 → 阶段总结；节点（指时间点）→ 阶段；自上次小结以来 → 本阶段变更；距上次小结 N 天 → 本阶段第 N 天；还没做过小结 → 尚未总结；回看 → 历史阶段；只定格 → 仅保存快照；定格并生成汇报 → 保存快照并生成汇报。
+- `app/src/locales/zh_CN.yml`、`en.yml`：`research` 下 `shell.rail`、`snapshot`、`lookback`、`nodeRecord`、`stageReview`、`stageSummary`、`report.errors` 里含旧叫法的条目；`zh_TW.yml` 重新生成。`nodeRecord.sinceToday` 删掉。
+- `app/src/core/research/NodeRecordFloat.tsx`：「本阶段第 N 天」从做总结的当天算第 1 天（原来当天显示「今天做过小结」，第二天显示「距上次小结 1 天」）。
+- 给 AI 的话：`ReportGuide.ts`（说明全文和系统说明里的那一句）、`ReportTools.ts`（没有快照时的两句提示）、`BuiltInToolRegistry.ts`（`read_report_guide`、`list_snapshots`、`compare_snapshots` 的说明）。工具返回里的字段名（`node`、`baseline`）不变。
+- 汇报材料里的字：`StageReport.ts`（「阶段：某某」「本阶段新加的」「本阶段变更：新加几张」）、`ResearchReportExport.ts`（PPT「材料来源」页脚的「阶段快照」）。
+- 不改的：项目文件夹里的名字（`进展记录/`、`进行中.md`、`汇报/`、`.workbench/快照/`）；指卡片的「节点」；PDF 批注里的「便签」；代码里的英文名字；便签浮窗和记录里四节的名字（下一条改）。
+- 没有名字的旧快照（加阶段信息之前拍的）在历史阶段里显示成「11-15 阶段总结」。它们当时的报告存在项目旁边的「我的进展」里，不靠这个名字找，不受影响。
+- 测试：`LookbackBoard.test.ts`、`StageReport.test.ts`、`ResearchReport.test.ts`、`ResearchReportExport.test.ts`、`LocalAgentTransport.test.ts` 里的字样跟着改。

@@ -105,7 +105,7 @@ export async function collectStageMaterials(
   const { root, board, sidecar, picked } = input;
   const materials = collectReportMaterials(signal);
   const note = input.note.trim();
-  if (note) materials.add({ path: `节点：${input.title}`, label: "这次想讲的", text: note });
+  if (note) materials.add({ path: `阶段：${input.title}`, label: "这次想讲的", text: note });
 
   const cardsById = new Map(sidecar.cards.map((card) => [card.id, card]));
   const sectionsById = new Map(sidecar.sections.map((section) => [section.id, section]));
@@ -156,7 +156,7 @@ export async function collectStageMaterials(
     const group = card?.sectionId ? sectionsById.get(card.sectionId)?.title : undefined;
     const title = card?.title || section?.title || item.title || "（没有标题）";
     const text = [
-      item.change && `（上个节点以来${CHANGE_LABEL[item.change]}的）`,
+      item.change && `（本阶段${CHANGE_LABEL[item.change]}的）`,
       card ? card.text : item.text,
       section && section.children.length > 0 && `分组里有：${section.children.map(titleOf).join("、")}`,
       (card?.notes || section?.notes) && `备注：${card?.notes || section?.notes}`,
@@ -247,7 +247,7 @@ export async function collectStageMaterials(
       path: item.id,
       label: `白板「${item.title}」`,
       text: [
-        `上个节点以来：新加 ${counts.added} 张、改了 ${counts.edited} 张、删了 ${counts.removed} 张。`,
+        `本阶段变更：新加 ${counts.added} 张、改了 ${counts.edited} 张、删了 ${counts.removed} 张。`,
         ...listed("新加的", compared?.added),
         ...listed("改过的", compared?.edited),
         ...(compared?.truncated ? ["（卡片太多，只列了一部分）"] : []),
