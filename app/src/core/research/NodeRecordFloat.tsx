@@ -6,7 +6,6 @@ import { cn } from "@/utils/cn";
 import i18next from "i18next";
 import { atom, useAtomValue } from "jotai";
 import {
-  Check,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -28,20 +27,22 @@ import {
   ensureNodeRecord,
   loadNodeRecord,
   NODE_RECORD_CHANGED_EVENT,
+  groupItems,
   openRecordLink,
-  RECORD_SECTIONS,
-  sectionItems,
+  RECORD_GROUPS,
+  RECORD_KINDS,
   setRecordItemDone,
   summarizeRecordItem,
   type NodeRecord,
+  type RecordGroup,
   type RecordItem,
-  type RecordSection,
+  type RecordKind,
 } from "./NodeRecord";
 import { isNode } from "./ProjectRecord";
 import { ResearchFolder } from "./ResearchFolder";
 
 /*
- * 便签：浮在窗口上的一小块，随手记待办、进展、问题、下一步，记下的进「进展记录/进行中.md」。
+ * 便签：浮在窗口上的一小块，随手记任务和备注，记下的进「进展记录/进行中.md」。
  * 能拖、能收起，位置按项目记着。外壳（拖动、不出窗口、记位置）出自同伴 cleverfool-rnh 的 PR
  *（xw-Soleil/LabWeave 第 1 号）里的事项浮窗；他的浮窗只能看和勾，这里加了顶上的输入框。
  */
@@ -239,7 +240,6 @@ export function NodeRecordFloat() {
   return preference.open ? <Float key={root} root={root} preference={preference} revision={revision} /> : null;
 }
 
-const INPUT_SECTIONS: readonly RecordSection[] = ["todo", "done", "notes", "next"];
 const SHOWN = 3;
 
 function Float({ root, preference, revision }: { root: string; preference: FloatPreference; revision: number }) {
@@ -247,10 +247,10 @@ function Float({ root, preference, revision }: { root: string; preference: Float
   const { record, setRecord, loading, reload } = useCurrentRecord(root);
   const days = useDaysSinceNode(root);
   const [busy, setBusy] = useState(false);
-  const [section, setSection] = useState<RecordSection>("todo");
+  const [kind, setKind] = useState<RecordKind>("task");
   const [text, setText] = useState("");
   const [attach, setAttach] = useState(false);
-  const [expanded, setExpanded] = useState<RecordSection[]>([]);
+  const [expanded, setExpanded] = useState<RecordGroup[]>([]);
   const [position, setPosition] = useState({ x: preference.x, y: preference.y });
   const positionRef = useRef(position);
   positionRef.current = position;
@@ -355,7 +355,7 @@ function Float({ root, preference, revision }: { root: string; preference: Float
     void change(async (base) => {
       const link = attach ? await currentContextLink(root, base) : undefined;
       if (attach && !link) toast.info(t("noContext"));
-      return appendRecordItem(root, base, section, content, link);
+      return appendRecordItem(root, base, kind, content, link);
     }, true).then((added) => {
       if (added && alive.current) setText("");
     });
@@ -368,7 +368,7 @@ function Float({ root, preference, revision }: { root: string; preference: Float
       await openDocumentFile(ResearchFolder.toAbsolute(current.path, root));
     })().catch((cause) => toast.error(recordErrorText(cause)));
 
-  const pending = sectionItems(record, "todo").length;
+  const pending = groupItems(record, "open").length;
   // 做总结的当天算新阶段的第 1 天
   const since = days === undefined ? t("noNode") : t("sinceNode", { days: days + 1 });
   const icon = "size-6";
@@ -457,15 +457,16 @@ function Float({ root, preference, revision }: { root: string; preference: Float
         <>
           <div className="flex flex-col gap-1.5 px-3 pt-2.5">
             <div className="flex items-center gap-1">
-              {INPUT_SECTIONS.map((candidate) => (
+              {RECORD_KINDS.map((candidate) => (
                 <Button
                   key={candidate}
                   size="sm"
-                  variant={candidate === section ? "secondary" : "ghost"}
+                  variant={candidate === kind ? "secondary" : "ghost"}
                   className="h-6 rounded-[6px] px-2 text-[11px]"
-                  onClick={() => setSection(candidate)}
+                  aria-pressed={candidate === kind}
+                  onClick={() => setKind(candidate)}
                 >
-                  {t(`short.${candidate}`)}
+                  {t(`kind.${candidate}`)}
                 </Button>
               ))}
               <Button
@@ -484,7 +485,7 @@ function Float({ root, preference, revision }: { root: string; preference: Float
               className="h-8 text-xs md:text-xs"
               value={text}
               disabled={busy}
-              placeholder={t(`placeholder.${section}`)}
+              placeholder={t(`placeholder.${kind}`)}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
                 // 输入法还在选字时的回车不算
@@ -500,18 +501,18 @@ function Float({ root, preference, revision }: { root: string; preference: Float
           </div>
           <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5">
             {!loading && !record?.items.length && <p className="text-muted-foreground text-xs">{t("empty")}</p>}
-            {RECORD_SECTIONS.map((name) => {
-              const items = sectionItems(record, name);
+            {RECORD_GROUPS.map((name) => {
+              const items = groupItems(record, name);
               if (items.length === 0) return null;
-              // 待办和问题是要一直盯着的，全列；别的只列最近几条
-              const whole = name === "todo" || expanded.includes(name);
+              // 未完成的任务是要一直盯着的，全列；已完成的和备注只列最近几条
+              const whole = name === "open" || expanded.includes(name);
               const shown = whole ? items : items.slice(-SHOWN);
               return (
-                <section key={name} aria-label={t(`section.${name}`)}>
+                <section key={name} aria-label={t(`group.${name}`)}>
                   <div className="mb-0.5 flex items-center gap-2">
-                    <h3 className="text-[11px] font-medium">{t(`section.${name}`)}</h3>
+                    <h3 className="text-[11px] font-medium">{t(`group.${name}`)}</h3>
                     <span className="text-muted-foreground text-[11px]">{items.length}</span>
-                    {name !== "todo" && items.length > SHOWN && (
+                    {name !== "open" && items.length > SHOWN && (
                       <button
                         type="button"
                         className="text-muted-foreground ml-auto flex cursor-pointer items-center gap-0.5 text-[11px] hover:underline"
@@ -554,11 +555,11 @@ function Row({
   onToggle: (item: RecordItem) => void;
   t: Translate;
 }) {
-  const title = item.summary || summarizeRecordItem(item.text, item.section) || t("untitled");
+  const title = item.summary || summarizeRecordItem(item.text) || t("untitled");
   return (
     <div className="flex items-start gap-2 py-1">
-      {item.section === "done" ? (
-        <Check className="text-primary mt-0.5 size-3.5 shrink-0" />
+      {item.kind === "note" ? (
+        <span className="bg-muted-foreground/50 mx-1 mt-1.5 size-1.5 shrink-0 rounded-full" />
       ) : (
         <input
           type="checkbox"
@@ -575,14 +576,18 @@ function Row({
           type="button"
           className={cn(
             "hover:text-primary block w-full cursor-pointer text-left text-xs leading-relaxed break-words",
-            // 只有勾掉的问题划掉；做完的待办已经挪到「进展」里，和别的进展一个样子
-            item.done && item.section === "notes" && "text-muted-foreground line-through",
+            item.done && "text-muted-foreground",
           )}
           title={item.text}
           aria-label={t("inspect", { text: title })}
           onClick={() => openRecordPanel(item.id)}
         >
           {title}
+          {item.tags.map((tag) => (
+            <span key={tag} className="text-muted-foreground ml-1.5 text-[11px]">
+              #{tag}
+            </span>
+          ))}
         </button>
         {!!item.images?.length && (
           <button

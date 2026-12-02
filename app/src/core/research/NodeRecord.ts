@@ -1,31 +1,40 @@
 import { fingerprint, under } from "./ProjectRecord";
 
 /*
- * 节点之间手填的记录：用户自己记的进展、待办、问题、下一步。和自动记的活动记录是两份，写汇报时都用。
+ * 两次阶段总结之间手填的记录：用户自己记的任务和备注。和自动记的活动记录是两份，写汇报时都用。
  *
- *   项目文件夹/进展记录/进行中.md           上个节点以后记的
- *   项目文件夹/进展记录/2026-11-21 组会.md   定格时封存的那一段
+ *   项目文件夹/进展记录/进行中.md           上次总结以后记的
+ *   项目文件夹/进展记录/2026-11-21 组会.md   总结时封存的那一段
  *
- * 都是普通的 Markdown，分四节（进展、待办、问题与决定、下一步），每条是一行列表项，
- * 后面缩进的几行是详细内容、关联的链接和图片。Obsidian 里能直接看和改；
+ * 都是普通的 Markdown，分两节（任务、备注），每条是一行列表项，任务带勾选框，
+ * 后面缩进的几行是详细内容、关联的链接和图片；文字里的 #实验 是标签。Obsidian 里能直接看和改；
  * 程序改的时候只动那一条占的几行，别的字、别的节、开头的属性都原样留着。
  *
+ * 2026-12 以前是四节（进展、待办、问题与决定、下一步）。旧文件照样能读（怎么对应见 sourceSections）；
+ * 封存的旧文件不改，「进行中」那一份在新版第一次往里写时并成两节（upgradeRecordMarkdown）。
+ *
  * 解析和改写 Markdown 的部分出自同伴 cleverfool-rnh 的 PR（xw-Soleil/LabWeave 第 1 号）里的 WeeklyProgress.ts。
- * 这里把「按周一份」换成了「按节点一份」，读写不再经过 Rust，另加了定格时封存、把没做完的带到下一段。
+ * 这里把「按周一份」换成了「按阶段一份」，读写不再经过 Rust，另加了总结时封存、把没做完的带到下一段。
  */
 
-export type RecordSection = "done" | "todo" | "notes" | "next";
-export const RECORD_SECTIONS: readonly RecordSection[] = ["done", "todo", "notes", "next"];
+export type RecordKind = "task" | "note";
+export const RECORD_KINDS: readonly RecordKind[] = ["task", "note"];
+/** 清单里分的三组：没完成的任务、完成了的任务、备注 */
+export type RecordGroup = "open" | "finished" | "note";
+export const RECORD_GROUPS: readonly RecordGroup[] = ["open", "finished", "note"];
 export interface RecordLink {
   label: string;
   href: string;
 }
 export interface RecordItem {
   id: string;
-  section: RecordSection;
+  kind: RecordKind;
   text: string;
   summary?: string;
+  /** 备注没有完成不完成，总是 false */
   done: boolean;
+  /** 文字里写的标签，不带 #，照出现的先后，不重复 */
+  tags: string[];
   links: RecordLink[];
   images?: RecordLink[];
 }
@@ -33,6 +42,8 @@ export interface RecordItemOptions {
   summary?: string;
   images?: RecordLink[];
   links?: RecordLink[];
+  /** 任务：记下来就是已完成的 */
+  done?: boolean;
 }
 export interface RecordItemUpdate {
   summary: string;
@@ -76,12 +87,24 @@ export async function flushNodeRecordWrites(): Promise<void> {
     await Promise.allSettled([...pendingRecordWrites]);
   }
 }
-const titles: Record<RecordSection, string> = {
-  done: "进展",
-  todo: "待办",
-  notes: "问题与决定",
-  next: "下一步",
-};
+const titles: Record<RecordKind, string> = { task: "任务", note: "备注" };
+/**
+ * 文件里认得的小节。前两个是现在的；后四个是旧版的四节，照样能读：
+ *   进展       已完成的任务（自己带了没勾的勾选框的，照勾选框）
+ *   待办       任务，勾没勾照旧
+ *   问题与决定  带勾选框的是任务，不带的是备注
+ *   下一步     任务，勾没勾照旧
+ */
+const sourceSections = {
+  任务: "task",
+  备注: "note",
+  进展: "legacyDone",
+  待办: "legacyTodo",
+  问题与决定: "legacyNotes",
+  下一步: "legacyNext",
+} as const;
+type SourceSection = (typeof sourceSections)[keyof typeof sourceSections];
+const isLegacy = (section: SourceSection | undefined) => !!section && section !== "task" && section !== "note";
 /** 封存时零散的字（不属于哪一条事项的）归到这一节，免得丢 */
 const LOOSE_TITLE = "其他";
 const recordHeading = (name: string) => `# ${RECORD_DIRECTORY} · ${name}`;
@@ -100,9 +123,7 @@ export function recordFileName(name: string): string {
 export const recordPath = (name: string) => `${RECORD_DIRECTORY}/${recordFileName(name)}.md`;
 
 export function recordTemplate(name: string): string {
-  return `${recordHeading(name)}\n\n${Object.values(titles)
-    .map((title) => `## ${title}\n`)
-    .join("\n")}`;
+  return `${recordHeading(name)}\n\n${RECORD_KINDS.map((kind) => `## ${titles[kind]}\n`).join("\n")}`;
 }
 
 const stored = (name: string, markdown: string, revision = fingerprint(markdown)): StoredRecord => ({
@@ -297,8 +318,22 @@ function alternativeKeywords(value: string, limit: number): string {
   return shortPhrase(subject, limit);
 }
 
+/**
+ * 文字里的标签：#实验、#数据/清洗。前面要是行首或空白；里面是字、数字、下划线、连字符、斜杠，
+ * 至少有一个不是数字（和 Obsidian 的规矩一样，「#3」不算）。
+ */
+const tagPattern = /(?<![^\s])#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
+
+/** 一行里的标签。行内代码里的、链接和图片里的（名字和地址，比如 #node=…）都不算 */
+function tagsIn(line: string): string[] {
+  let source = maskInlineCode(line);
+  for (const token of referenceTokens(line))
+    source = source.slice(0, token.start) + " ".repeat(token.end - token.start) + source.slice(token.end);
+  return [...source.matchAll(tagPattern)].map((match) => match[1]);
+}
+
 /** A deterministic title suggestion, retaining uncertainty; the original detail is never rewritten. */
-export function summarizeRecordItem(text: string, section: RecordSection): string {
+export function summarizeRecordItem(text: string): string {
   const details = markdownLines(text).lines;
   const prose = contentLines(details);
   const original = visibleText(details.filter((_, index) => prose[index]).join("\n"));
@@ -307,6 +342,12 @@ export function summarizeRecordItem(text: string, section: RecordSection): strin
     .replace(/^[ \t]*(?:[-*+]\s+)?(?:\[[ xX]\]\s+)?/gm, "")
     .replace(/[ \t]+/g, " ")
     .trim();
+  // 标签不进标题；整条只有标签的才留着
+  const untagged = source
+    .replace(tagPattern, "")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+  if (untagged) source = untagged;
   if (!source) return "";
   const leadingFiller =
     /^(?:(?:本周|这周|目前|当前|现在|下周|未来|接下来|后续)(?:的)?|(?:我们|我)(?:这边)?|主要(?:是)?|具体来说[，,:：]?|关于|针对|打算|希望|需要|想要|先要)[，,：:\s]*/;
@@ -324,7 +365,6 @@ export function summarizeRecordItem(text: string, section: RecordSection): strin
     .replace(/的(?=初步|需求|实现|呈现|调研)/g, "")
     .replace(/以后/g, "后")
     .replace(/一下/g, "");
-  if (section === "next") source = source.replace(/^计划(?:要)?/, "");
   const limit = /\p{Script=Han}/u.test(source) ? 24 : 56;
   const alternatives =
     /^(.{1,18}?)[，,:：]\s*(?:是|到底是)?(?:针对|选择|采用)?(.+?)还是(?:偏|选择|采用)?(.+?)(?:[，,。?？]|$)/.exec(
@@ -431,11 +471,20 @@ function withoutTrailingLinks(item: RecordItem): string {
   return head ? [head, ...rest].join("\n") : item.text;
 }
 
-function parseRecordSource(record: StoredRecord): { record: NodeRecord; sourceRows: Map<string, number[]> } {
+interface RecordSource {
+  record: NodeRecord;
+  /** 每条事项占文件里的哪几行 */
+  sourceRows: Map<string, number[]>;
+  /** 一级、二级标题各在哪一行、是哪一节；不认得的标题 section 是 undefined */
+  headings: { row: number; section: SourceSection | undefined }[];
+}
+
+function parseRecordSource(record: StoredRecord): RecordSource {
   const { lines } = markdownLines(record.markdown);
   const items: RecordItem[] = [];
   const links: RecordLink[] = [];
-  let section: RecordSection | undefined;
+  const headings: RecordSource["headings"] = [];
+  let section: SourceSection | undefined;
   const sourceRows = new Map<string, number[]>();
   let previous: { item: RecordItem; indent: number; blankLines: number[] } | undefined;
   const visible = contentLines(lines);
@@ -451,7 +500,10 @@ function parseRecordSource(record: StoredRecord): { record: NodeRecord; sourceRo
     }
     const heading = /^#{1,2}\s+(.+?)\s*#*\s*$/.exec(line);
     if (heading) {
-      section = (Object.keys(titles) as RecordSection[]).find((key) => titles[key] === heading[1]);
+      section = Object.hasOwn(sourceSections, heading[1])
+        ? sourceSections[heading[1] as keyof typeof sourceSections]
+        : undefined;
+      headings.push({ row: index, section });
       previous = undefined;
       return;
     }
@@ -471,6 +523,7 @@ function parseRecordSource(record: StoredRecord): { record: NodeRecord; sourceRo
     if (previous && (indentation > previous.indent || imageOnly)) {
       previous.item.links.push(...found);
       previous.item.images!.push(...images);
+      previous.item.tags.push(...tagsIn(line));
       if (!imageOnly) {
         const continuation = visibleText(line.slice(Math.min(indentation, previous.indent + 2)), false);
         previous.item.text += `${"\n".repeat(previous.blankLines.length + 1)}${continuation}`;
@@ -481,12 +534,16 @@ function parseRecordSource(record: StoredRecord): { record: NodeRecord; sourceRo
     }
     if (/^\s*(?:>|#|<!--|\|)/.test(line)) return;
     if (!text && !images.length && !explicit) return;
+    const checked = bullet?.[2] ? bullet[2].toLowerCase() === "x" : undefined;
+    const kind: RecordKind =
+      section === "note" || (section === "legacyNotes" && checked === undefined) ? "note" : "task";
     const item: RecordItem = {
       id: `line:${index}`,
-      section,
+      kind,
       text,
       summary: explicit ? plainTitle(explicit[1]) : undefined,
-      done: bullet?.[2] ? bullet[2].toLowerCase() === "x" : section === "done",
+      done: kind === "task" && (checked ?? section === "legacyDone"),
+      tags: tagsIn(line),
       links: found,
       images,
     };
@@ -496,12 +553,12 @@ function parseRecordSource(record: StoredRecord): { record: NodeRecord; sourceRo
   });
   items.forEach((item) => {
     item.summary ??=
-      summarizeRecordItem(withoutTrailingLinks(item), item.section) ||
-      (item.images?.[0] ? imageLabel(item.images[0]) : "");
+      summarizeRecordItem(withoutTrailingLinks(item)) || (item.images?.[0] ? imageLabel(item.images[0]) : "");
+    item.tags = [...new Set(item.tags)];
     item.links = uniqueLinks(item.links);
     item.images = uniqueLinks(item.images ?? []);
   });
-  return { record: { ...record, items, links: uniqueLinks(links) }, sourceRows };
+  return { record: { ...record, items, links: uniqueLinks(links) }, sourceRows, headings };
 }
 
 /** 这一条是不是自己写了标题（「**标题** — 内容」）。不是的话，显示的标题是从内容里提炼出来的，文件里并没有 */
@@ -593,16 +650,18 @@ export async function ensureNodeRecord(
 /**
  * 把改好的 Markdown 存回去。record 是改之前读到的那一份：存之前再读一遍文件，
  * 内容和当时不一样了（别处改过、在 Obsidian 里改过）就抛 nodeRecord.conflict，不覆盖。
+ * 「进行中」那一份还是旧的四节时，趁这次写并成两节；封存的旧文件不动。
  */
 export function saveRecordMarkdown(
   root: string,
   record: NodeRecord,
-  markdown: string,
+  changed: string,
   io: RecordFiles = desktopFiles,
 ): Promise<NodeRecord> {
   return trackRecordWrite(
     (async () => {
       if (record.path !== recordPath(record.name)) throw new Error("nodeRecord.invalidPath");
+      const markdown = record.name === CURRENT_RECORD ? upgradeRecordMarkdown(changed) : changed;
       const path = under(root, record.path);
       const write = async () => {
         const current = await io.read(path);
@@ -622,7 +681,7 @@ export function saveRecordMarkdown(
 
 export function appendRecordMarkdown(
   markdown: string,
-  section: RecordSection,
+  kind: RecordKind,
   text: string,
   link?: RecordLink,
   options?: RecordItemOptions,
@@ -632,17 +691,73 @@ export function appendRecordMarkdown(
     return markdown;
   const references = uniqueLinks([...(link ? [link] : []), ...(options?.links ?? [])]);
   const reference = references.length ? ` ${references.map(markdownReference).join(" ")}` : "";
-  // 问题也带勾选框：没解决的定格时带到下一段，解决了就勾掉
-  const checkbox = section === "done" ? "[x] " : "[ ] ";
+  // 任务带勾选框，备注不带
+  const checkbox = kind === "task" ? `[${options?.done ? "x" : " "}] ` : "";
   const summary =
     options?.summary?.trim() || (!content.trim() && options?.images?.[0] ? imageLabel(options.images[0]) : "");
   const detailLines = content.split("\n");
   const title = summary ? `**${titleMarkdown(summary)}** — ` : "";
-  return insertIntoSection(markdown, `## ${titles[section]}`, [
+  return insertIntoSection(markdown, `## ${titles[kind]}`, [
     `- ${checkbox}${title}${detailLines[0]}${reference}`,
     ...detailLines.slice(1).map((line) => `  ${line}`),
     ...(options?.images ?? []).map((image) => `  !${markdownReference(image)}`),
   ]);
+}
+
+/** 任务的第一行没有勾选框就补上；有的原样不动 */
+function withCheckbox(line: string, done: boolean): string {
+  const bullet = itemLine.exec(line);
+  const box = `[${done ? "x" : " "}] `;
+  if (!bullet) return `- ${box}${line.trim()}`;
+  return bullet[2] === undefined ? `${bullet[1]}${box}${bullet[3]}` : line;
+}
+
+/**
+ * 旧的四节（进展、待办、问题与决定、下一步）并成「任务」「备注」两节；没有旧的小节就原样返回。
+ * 每条的原文不动，只给没有勾选框的任务补上勾选框（不补的话「进展」里的会被读成没完成）。
+ * 四节以外的东西照旧留着：开头的属性和标题、别的小节原样接在后面，夹在四节里的零散的字归到「其他」。
+ */
+export function upgradeRecordMarkdown(markdown: string): string {
+  const source = parseRecordSource(stored(CURRENT_RECORD, markdown));
+  if (!source.headings.some((heading) => isLegacy(heading.section))) return markdown;
+  const { lines, newline } = markdownLines(markdown);
+  const known = source.headings.filter((heading) => heading.section);
+  const blocks: Record<RecordKind, string[]> = { task: [], note: [] };
+  const owned = new Set<number>();
+  for (const item of source.record.items) {
+    const rows = source.sourceRows.get(item.id)!;
+    rows.forEach((row) => owned.add(row));
+    const block = rows.map((row) => lines[row]);
+    blocks[item.kind].push(...(item.kind === "task" ? [withCheckbox(block[0], item.done), ...block.slice(1)] : block));
+  }
+  // 第一个认得的小节之前的原样留在最前；之后的每一行看它上面最近的标题：认得的小节里剩下的是零散的字，别的小节整段留着
+  const head = lines.slice(0, known[0].row);
+  const loose: string[] = [];
+  const rest: string[] = [];
+  let inKnown = true;
+  for (let row = known[0].row; row < lines.length; row++) {
+    const heading = source.headings.find((candidate) => candidate.row === row);
+    if (heading) inKnown = !!heading.section;
+    if (heading?.section || owned.has(row)) continue;
+    if (!inKnown) rest.push(lines[row]);
+    else if (lines[row].trim()) loose.push(lines[row]);
+  }
+  const trimmed = (part: string[]) => {
+    const kept = [...part];
+    while (kept.length > 0 && !kept.at(-1)!.trim()) kept.pop();
+    while (kept.length > 0 && !kept[0].trim()) kept.shift();
+    return kept;
+  };
+  const out = trimmed(head);
+  for (const kind of RECORD_KINDS) {
+    if (out.length > 0) out.push("");
+    out.push(`## ${titles[kind]}`, ...(blocks[kind].length > 0 ? ["", ...blocks[kind]] : []));
+  }
+  const tail = trimmed(rest);
+  if (tail.length > 0) out.push("", ...tail);
+  out.push("");
+  const upgraded = out.join(newline);
+  return loose.length > 0 ? insertIntoSection(upgraded, `## ${LOOSE_TITLE}`, loose) : upgraded;
 }
 
 /** 把几行加到某一节的末尾；这一节还没有就在文末新开 */
@@ -812,7 +927,7 @@ export function updateRecordMarkdownItem(record: NodeRecord, itemId: string, upd
     item.text !== baseItem.text ||
     item.summary !== baseItem.summary ||
     item.done !== baseItem.done ||
-    item.section !== baseItem.section ||
+    item.kind !== baseItem.kind ||
     !sameReferences(item.links, baseItem.links) ||
     !sameReferences(item.images ?? [], baseItem.images ?? [])
   ) {
@@ -874,7 +989,7 @@ export function updateRecordMarkdownItem(record: NodeRecord, itemId: string, upd
   // A deliberate detail edit rewrites only this item's owned rows. Unowned comments,
   // front matter and adjacent entries keep their original bytes and line endings.
   const originalPrefix = itemLine.exec(lines[first])?.[1];
-  const prefix = originalPrefix ?? `${indentation}- ${item.section === "notes" ? "" : `[${item.done ? "x" : " "}] `}`;
+  const prefix = originalPrefix ?? `${indentation}- ${item.kind === "note" ? "" : `[${item.done ? "x" : " "}] `}`;
   const detailLines = normalized.text.split("\n");
   const visible = contentLines(detailLines);
   const typed = detailLines.flatMap((line, index) => (visible[index] ? referenceTokens(line) : []));
@@ -937,7 +1052,7 @@ export function toggleRecordMarkdown(record: NodeRecord, itemId: string, done: b
 export async function appendRecordItem(
   root: string,
   record: NodeRecord,
-  section: RecordSection,
+  kind: RecordKind,
   text: string,
   link?: RecordLink,
   options?: RecordItemOptions,
@@ -950,7 +1065,7 @@ export async function appendRecordItem(
     const resolved = resolveRecordLinkPath(record.path, image.href);
     if (!resolved || !/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(resolved.path)) throw new Error("nodeRecord.unsafeLink");
   }
-  return saveRecordMarkdown(root, record, appendRecordMarkdown(record.markdown, section, text, link, options), io);
+  return saveRecordMarkdown(root, record, appendRecordMarkdown(record.markdown, kind, text, link, options), io);
 }
 
 export function updateRecordMarkdownSummary(record: NodeRecord, itemId: string, summary: string): string {
@@ -991,37 +1106,27 @@ export function setRecordItemDone(
   return saveRecordMarkdown(root, record, toggleRecordMarkdown(record, itemId, done), io);
 }
 
-/** 一节里显示哪些：做完的待办、下一步算进「进展」，别的各归各 */
-export function sectionItems(record: NodeRecord | null, section: RecordSection): RecordItem[] {
-  return (record?.items ?? []).filter((item) => {
-    const finished = (item.section === "todo" || item.section === "next") && item.done;
-    if (section === "done") return item.section === "done" || finished;
-    return item.section === section && !finished;
-  });
+/** 清单的一组里显示哪些 */
+export function groupItems(record: NodeRecord | null, group: RecordGroup): RecordItem[] {
+  return (record?.items ?? []).filter(
+    (item) => group === (item.kind === "note" ? "note" : item.done ? "finished" : "open"),
+  );
 }
 
-// —— 定格时封存 ——
+// —— 阶段总结时封存 ——
 
-// 认「同一条」看内容；自动提炼出来的标题会跟着它在哪一节变，不能拿来认。只有标题、没有内容的才看标题
+// 认「同一条」看内容；自动提炼出来的标题不在文件里，不能拿来认。只有标题、没有内容的才看标题
 export const recordItemKey = (item: RecordItem) => {
   const text = item.text.replace(/\s+/g, " ").trim();
   return text || `标题：${(item.summary ?? "").trim()}`;
 };
 
-/** 第一行换成没勾的勾选框（「下一步」里的变成待办时用） */
-function unchecked(line: string): string {
-  const bullet = itemLine.exec(line);
-  if (!bullet) return `- [ ] ${line.trim()}`;
-  const marker = bullet[1].replace(/\[[ xX]\][ \t]+$/, "");
-  return `${marker}[ ] ${bullet[3]}`;
-}
-
 /**
- * 定格一个节点时，手填的记录怎么分：
- *   sealed 是封存进这个节点的那一份——第一次定格就是「进行中」的全部内容；
- *          同一个节点再定格（before 是上一次封存的），按事项逐条补：原来有的更新勾没勾，新记的加进去，不丢不重复。
- *   next   是新的「进行中」——没勾的待办、没勾的问题带过去，「下一步」里的变成待办；做完的、没带勾选框的留在封存里。
- * 认「同一条」看的是标题和内容，不看它在哪一节（「下一步」带过去以后是在「待办」里）。
+ * 做阶段总结时，手填的记录怎么分：
+ *   sealed 是封存进这个阶段的那一份——第一次总结就是「进行中」的全部内容；
+ *          同一个阶段再总结（before 是上一次封存的），按事项逐条补：原来有的更新勾没勾，新记的加进去，不丢不重复。
+ *   next   是新的「进行中」——未完成的任务带过去；已完成的任务和备注留在封存里。
+ * 认「同一条」看的是内容，不看它在哪一节（旧文件里「下一步」的带过去以后是在「任务」里）。
  */
 export function sealMarkdown(
   current: string,
@@ -1031,7 +1136,11 @@ export function sealMarkdown(
   const source = parseRecordSource(stored(CURRENT_RECORD, current));
   const { lines, newline } = markdownLines(current);
   const rowsOf = (item: RecordItem) => source.sourceRows.get(item.id)!;
-  const blockOf = (item: RecordItem) => rowsOf(item).map((row) => lines[row]);
+  // 写进「任务」一节的都带勾选框：旧文件里「进展」「下一步」的可能没有
+  const blockOf = (item: RecordItem) => {
+    const block = rowsOf(item).map((row) => lines[row]);
+    return item.kind === "task" ? [withCheckbox(block[0], item.done), ...block.slice(1)] : block;
+  };
   const { items } = source.record;
 
   let sealed: string;
@@ -1043,13 +1152,16 @@ export function sealMarkdown(
     for (const item of items) {
       const known = parseNodeRecord(stored(title, sealed));
       const same = known.items.find((candidate) => recordItemKey(candidate) === recordItemKey(item));
-      if (!same) sealed = insertIntoSection(sealed, `## ${titles[item.section]}`, blockOf(item));
+      if (!same) sealed = insertIntoSection(sealed, `## ${titles[item.kind]}`, blockOf(item));
       else if (same.done !== item.done) sealed = toggleRecordMarkdown(known, same.id, item.done);
     }
     // 不属于哪一条事项的零散的字：归到「其他」一节，免得换新的一份时丢掉
     const owned = new Set(items.flatMap(rowsOf));
     const visible = contentLines(lines);
-    const headings = new Set([recordHeading(CURRENT_RECORD), ...Object.values(titles).map((name) => `## ${name}`)]);
+    const headings = new Set([
+      recordHeading(CURRENT_RECORD),
+      ...Object.keys(sourceSections).map((name) => `## ${name}`),
+    ]);
     const loose = lines.filter(
       (line, row) => visible[row] && !owned.has(row) && line.trim() !== "" && !headings.has(line.trim()),
     );
@@ -1064,21 +1176,14 @@ export function sealMarkdown(
   }
 
   let next = recordTemplate(CURRENT_RECORD);
-  // 同一句话记了两遍的（比如「下一步」里写的和一条带过来的待办一样）：带过去一条就够
+  // 同一句话记了两遍的：带过去一条就够
   const carried = new Set<string>();
   for (const item of items) {
-    if (item.done) continue;
-    const first = itemLine.exec(lines[rowsOf(item)[0]]);
-    const open = first?.[2] === " ";
-    if (item.section === "done" || (item.section === "notes" && !open)) continue;
+    if (item.kind !== "task" || item.done) continue;
     const key = recordItemKey(item);
     if (carried.has(key)) continue;
     carried.add(key);
-    const block = blockOf(item);
-    next =
-      item.section === "next"
-        ? insertIntoSection(next, `## ${titles.todo}`, [unchecked(block[0]), ...block.slice(1)])
-        : insertIntoSection(next, `## ${titles[item.section]}`, block);
+    next = insertIntoSection(next, `## ${titles.task}`, blockOf(item));
   }
   return { sealed, next };
 }

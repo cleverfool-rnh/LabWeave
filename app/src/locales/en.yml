@@ -3935,35 +3935,33 @@ research:
       noBoard: This board did not exist yet when that stage's snapshot was saved (or it had another name)
   nodeRecord:
     float: Sticky note
-    toggleFloat: "Sticky note: jot down to-dos, progress, problems and next steps"
+    toggleFloat: "Sticky note: tasks and notes"
     noProject: Choose a project before using the sticky note
-    short:
-      done: Progress
-      todo: To-do
-      notes: Problem
-      next: Next
-    section:
-      done: Progress
-      todo: To-do
-      notes: Problems and decisions
-      next: Next steps
+    kind:
+      task: Task
+      note: Note
+    group:
+      open: Tasks
+      finished: Completed
+      note: Notes
+    state:
+      open: Not completed
+      finished: Completed
     placeholder:
-      done: What got done? Type a line and press Enter
-      todo: What needs doing? Type a line and press Enter
-      notes: What problem came up, or what was decided? Press Enter
-      next: What do you plan to do next? Press Enter
+      task: Type a task and press Enter; "#tag" adds a tag
+      note: Type a note and press Enter; "#tag" adds a tag
     attach: Link what is open
     attachHint: Attach what is in front of you to the note — the selected card, the open page of a paper, the note you are reading
     noContext: Nothing here can be linked (it has to be a board, paper or note in the project), so this item has no link
-    pending: "{{count}} to do"
+    pending: "{{count}} not completed"
     sinceNode: "Day {{days}} of this stage"
     noNode: No summary yet
     empty: Nothing noted yet. Type a line above and press Enter.
     more: "{{count}} more"
     less: Show fewer
     untitled: (no text)
-    markDone: "Mark “{{text}}” as done"
-    markPending: "Mark “{{text}}” as not done"
+    markDone: "Mark “{{text}}” as completed"
+    markPending: "Mark “{{text}}” as not completed"
     openFile: Open the record file
     minimize: Collapse
     expand: Expand
@@ -3976,7 +3974,7 @@ research:
     imageCount: "{{count}} pictures"
     panel:
       title: Progress record
-      subtitle: Notes since the last stage summary are under “In progress”. A stage summary seals them, and carries what is still open into the next stage
+      subtitle: Items since the last stage summary are under “In progress”. A stage summary seals them, and carries tasks that are not completed into the next stage
       choose: Choose a stage
       current: In progress
       sealed: Sealed, read-only
@@ -3985,17 +3983,16 @@ research:
       refresh: Refresh
       loading: Reading the record
       emptyCurrent: Nothing noted in this stage yet. Add an item below, or jot things down with the sticky note.
-      emptySection:
-        done: No progress yet
-        todo: No to-dos
-        notes: No issues or decisions
-        next: No next steps yet
+      emptyGroup:
+        open: No tasks to complete
+        finished: No completed tasks
+        note: No notes
       addItem: Add an item
       editItem: Edit this item
       editItemNamed: "Edit “{{title}}”"
-      editHint: Only the lines this item takes up in the file are changed. Its section is not changed here.
+      editHint: Only the lines this item takes up in the file are changed. Its type is not changed here.
       editConflict: The record was changed elsewhere, so this edit can't be saved. Copy what you want to keep, cancel, and edit again.
-      itemSection: Section
+      itemKind: Type
       itemTitle: Title
       titlePlaceholder: Title (taken from the details if left empty)
       itemDetails: Details
@@ -4053,7 +4050,6 @@ research:
     removed: "{{count}} more were removed; the canvas keeps a faint shadow of each"
     elsewhere: Other boards, papers and notes
     records: What you noted
-    recordDone: ticked as done
     boardCounts: "Board: new {{added}} · edited {{edited}} · removed {{removed}}"
     paperCounts: "Paper: {{annotations}} annotations · {{excerpts}} excerpts"
     noteSaved: "Note: edited"

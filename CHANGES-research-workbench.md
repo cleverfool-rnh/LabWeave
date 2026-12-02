@@ -1705,3 +1705,25 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 不改的：项目文件夹里的名字（`进展记录/`、`进行中.md`、`汇报/`、`.workbench/快照/`）；指卡片的「节点」；PDF 批注里的「便签」；代码里的英文名字；便签浮窗和记录里四节的名字（下一条改）。
 - 没有名字的旧快照（加阶段信息之前拍的）在历史阶段里显示成「11-15 阶段总结」。它们当时的报告存在项目旁边的「我的进展」里，不靠这个名字找，不受影响。
 - 测试：`LookbackBoard.test.ts`、`StageReport.test.ts`、`ResearchReport.test.ts`、`ResearchReportExport.test.ts`、`LocalAgentTransport.test.ts` 里的字样跟着改。
+
+### 143. 手填的记录从四节改成任务和备注（2026-12-02）
+
+分支 `canvas-tasks`。原来 `进展记录/进行中.md` 分「进展、待办、问题与决定、下一步」四节，互相重复（做完的待办就是进展，下一步就是晚一点的待办）。现在只分两种：任务（带勾选框，分未完成、已完成）和备注（不带勾选框）；别的分类在文字里写 `#标签`。
+
+- 新文件的样子：`## 任务` 下面是 `- [ ] …` / `- [x] …`，`## 备注` 下面是 `- …`。Obsidian 里照样能看能改。
+- `app/src/core/research/NodeRecord.ts`
+  - 一条事项的数据从「在哪一节」改成 `kind`（`task` / `note`）、`done`、`tags`。
+  - 旧四节的文件照样能读：进展 → 已完成的任务（明写着没勾的勾选框的算未完成）；待办、下一步 → 任务，勾没勾照文件里的；问题与决定 → 带勾选框的是任务，不带的是备注。
+  - 新加 `upgradeRecordMarkdown`：把四节并成两节，每条的原文不动，任务缺勾选框的补上；别的小节原样接在后面，夹在四节里不属于哪一条的字归到「其他」；换行符不变；已经是新格式的原样返回。
+  - `进行中.md` 还是旧格式时，第一次往里写（加一条、勾一下、改一条）就整份转成新格式。封存的旧文件不转；同一天对同一个阶段再总结时，新记的几条接在那份文件文末的「任务」「备注」小节里。
+  - 标签：`#` 前面是空白或行首，后面是字、数字、`_`、`-`、`/`，不能全是数字。链接的文字和地址里、行内代码里的 `#` 不算。
+  - 阶段总结时：未完成的任务带到新的 `进行中.md`（同一句话只带一条）；已完成的任务和备注留在封存的那一份。
+  - 自动起的标题不带标签（整条只有标签时除外）；原来「下一步」带过去时加「计划」前缀的规则去掉。
+- `NodeRecordFloat.tsx`：输入框上面的类别从四个变成「任务」「备注」两个；下面列三组——任务（未完成的全列）、已完成、备注（后两组默认显示最近 3 条）；备注前面是小圆点，没有勾选框；标签用浅色小字跟在标题后面。
+- `NodeRecordPanel.tsx`：四组变成同样的三组；新加一条时选「类型」（任务 / 备注）；改一条时类型不能换。
+- `StageReview.ts`、`StageReviewTray.tsx`：阶段总结素材里「你记的」一组，每条标「任务 · 未完成」「任务 · 已完成」或「备注」。
+- `StageReport.ts`：手记进汇报材料时的标记从【手记·进展】这类改成【手记·任务·已完成】【手记·任务·未完成】【手记·备注】，有标签的加一行「标签：…」；原来待办后面的「（还没做）」去掉。
+- `ResearchReport.ts`：给 AI 的话里说明这三种标记各进报告的哪一节，未完成的任务不能写成已经完成。
+- `app/src/locales/zh_CN.yml`、`en.yml`：`research.nodeRecord` 下新加 `kind`、`group`、`state`、`placeholder.task`、`placeholder.note`、`panel.emptyGroup`、`panel.itemKind`；删掉 `short`、`section`、`panel.emptySection`、`panel.itemSection` 和 `stageReview.recordDone`；便签按钮的说明、未完成数、勾选的无障碍说明、面板副标题和改一条时的提示跟着改。`zh_TW.yml` 重新生成。
+- 测试：`NodeRecord.test.ts` 新加新格式读写、标签识别、旧四节按上面的对应读出来、转格式（内容一条不少、再转一次不变、CRLF、新旧小节混着的文件）、只转 `进行中.md` 不转封存的、带到下一阶段的新规则；`NodeRecordPanel.test.tsx`、`StageReport.test.ts`、`StageReview.test.ts`、`ResearchReport.test.ts` 跟着改。
+- 这一条不动界面位置：便签浮窗还在，下一步才换成右侧栏的页签。

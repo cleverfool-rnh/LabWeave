@@ -397,7 +397,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         >
           <ClipboardList />
         </RailButton>
-        {/* 便签：随手记待办、进展、问题、下一步，记下的在定格时跟着节点封存 */}
+        {/* 便签：随手记任务和备注，记下的在阶段总结时跟着封存 */}
         <RailButton label={t("nodeRecord.toggleFloat")} active={noteOpen} onClick={toggleRecordFloat}>
           <StickyNote />
         </RailButton>
