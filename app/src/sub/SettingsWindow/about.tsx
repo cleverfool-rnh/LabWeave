@@ -1,14 +1,20 @@
 import logoUrl from "@/assets/icon.png";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { checkForAppUpdate } from "@/core/research/AppUpdate";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-shell";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+const RELEASES_URL = "https://github.com/xw-Soleil/LabWeave/releases";
+
 export default function AboutTab() {
   const [appVersion, setAppVersion] = useState("unknown");
   const [logoClickCount, setLogoClickCount] = useState(0);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const { t } = useTranslation("welcome");
+  const { t: tUpdate } = useTranslation("appUpdate");
 
   useEffect(() => {
     (async () => {
@@ -33,7 +39,7 @@ export default function AboutTab() {
         <header className="flex flex-col gap-6 sm:flex-row sm:items-center">
           <button
             type="button"
-            aria-label="Project Graph"
+            aria-label="LabWeave"
             className="focus-visible:ring-ring focus-visible:ring-offset-background size-24 shrink-0 rounded-3xl outline-none focus-visible:ring-2 focus-visible:ring-offset-4 sm:size-28"
             onClick={() => setLogoClickCount((it) => it + 1)}
           >
@@ -41,17 +47,28 @@ export default function AboutTab() {
           </button>
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Project Graph</h1>
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">LabWeave</h1>
               <a
-                href="https://graphif.dev/docs/app/misc/history"
+                href={RELEASES_URL}
                 onClick={(event) => {
                   event.preventDefault();
-                  void open("https://graphif.dev/docs/app/misc/history");
+                  void open(RELEASES_URL);
                 }}
                 className="border-border bg-muted text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex cursor-pointer items-center rounded-full border px-3 py-1 text-lg font-medium transition-colors [corner-shape:round] focus-visible:outline-2"
               >
                 v{appVersion}
               </a>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={checkingUpdate}
+                onClick={() => {
+                  setCheckingUpdate(true);
+                  void checkForAppUpdate({ manual: true }).finally(() => setCheckingUpdate(false));
+                }}
+              >
+                {checkingUpdate ? tUpdate("checking") : tUpdate("check")}
+              </Button>
             </div>
             <p className="text-muted-foreground text-base leading-relaxed">{t("slogan")}</p>
           </div>
