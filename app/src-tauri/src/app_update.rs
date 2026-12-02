@@ -60,6 +60,19 @@ fn failure(code: &'static str, error: impl std::fmt::Display) -> String {
     code.to_owned()
 }
 
+/// 签名对不上、签名里的版本和发布页说的不一样，都按「签名校验未通过」报，不当成网络问题
+fn updater_failure(code: &'static str, error: tauri_plugin_updater::Error) -> String {
+    use tauri_plugin_updater::Error;
+    match error {
+        Error::Minisign(_)
+        | Error::Base64(_)
+        | Error::SignatureUtf8(_)
+        | Error::SignedVersionMismatch { .. }
+        | Error::MissingSignedVersion => failure(SIGNATURE_INVALID, error),
+        error => failure(code, error),
+    }
+}
+
 fn lock_state(
     state: &AppUpdateState,
 ) -> Result<std::sync::MutexGuard<'_, Option<PendingUpdate>>, String> {
@@ -124,7 +137,7 @@ pub async fn app_update_check(
     let update = updater
         .check()
         .await
-        .map_err(|error| failure(CHECK_FAILED, error))?;
+        .map_err(|error| updater_failure(CHECK_FAILED, error))?;
     let mut pending = lock_state(&state)?;
     let Some(mut update) = update else {
         *pending = None;
@@ -167,16 +180,13 @@ pub async fn app_update_download(
             || {},
         )
         .await
-        .map_err(|error| match error {
-            tauri_plugin_updater::Error::Minisign(_) => failure(SIGNATURE_INVALID, error),
-            error => failure(DOWNLOAD_FAILED, error),
-        })?;
+        .map_err(|error| updater_failure(DOWNLOAD_FAILED, error))?;
 
     #[cfg(not(target_os = "windows"))]
     {
         update
             .install(&package)
-            .map_err(|error| failure(INSTALL_FAILED, error))?;
+            .map_err(|error| updater_failure(INSTALL_FAILED, error))?;
         *lock_state(&state)? = Some(PendingUpdate {
             update,
             package: None,
@@ -222,7 +232,7 @@ pub fn app_update_finish(app: AppHandle, state: State<'_, AppUpdateState>) -> Re
         pending
             .update
             .install(package)
-            .map_err(|error| failure(INSTALL_FAILED, error))
+            .map_err(|error| updater_failure(INSTALL_FAILED, error))
     }
 }
 

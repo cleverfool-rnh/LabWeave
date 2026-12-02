@@ -1703,7 +1703,7 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 
 - 原来程序不查新版：出了新版要大家自己去 GitHub 下载、覆盖安装。原版的自动更新连的是原作者的服务器，早先已经删掉。
 - 现在：打开程序 5 秒后查一次 GitHub 上 `xw-Soleil/LabWeave` 的发布列表（预发布版也算），有新版就弹框写明「新版 / 当前版本」和更新内容，点「立即更新」才下载。下载完先走和点关闭按钮一样的流程（自动保存、问清未保存的白板），再装好新版、重新启动。设置 →「关于」里加了「检查更新」按钮；那一页的标题改成 LabWeave，版本号链接改成我们的发布页。
-- 只装带我们签名的安装包：公钥写在 `app/src-tauri/tauri.conf.json`，私钥不进仓库；签名里还绑了版本号（`requireSignedVersion`），不能拿旧版的包冒充新版。
+- 只装带我们签名的安装包：公钥写在 `app/src-tauri/tauri.conf.json`，私钥不进仓库；签名里还绑了版本号（`requireSignedVersion`），不能拿旧版的包冒充新版。签名对不上、签名里的版本和发布页写的不一样，都提示「签名校验未通过」并停止更新。
 - 发布页上挂了 `latest.json` 的版本才带应用内更新，0.3.1 及以前的跳过。自动查失败（没联网等）不弹窗；在「关于」页手动查时才提示。开发版不自动查。
 - Rust：新文件 `app/src-tauri/src/app_update.rs`，四个命令 `app_update_check`、`app_update_download`、`app_update_finish`、`app_update_discard`；加依赖 `tauri-plugin-updater` 2.14.1。Mac 上下载完立即替换程序包，关完窗口重启；Windows 上下载好的安装包等窗口关完再启动，装完由安装程序重新打开。
 - 前端：新文件 `app/src/core/research/AppUpdate.ts`；`App.tsx` 接入启动检查和关闭流程；`about.tsx` 加按钮；文案在 `appUpdate` 下。
