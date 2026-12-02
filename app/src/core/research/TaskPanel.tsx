@@ -50,6 +50,7 @@ import { recordErrorText, useRecordText, type Translate } from "./NodeRecordText
 import { isNode } from "./ProjectRecord";
 import { ResearchFolder } from "./ResearchFolder";
 import { isTabVisibleInWorkspace, markResearchPanelTab } from "./ResearchSession";
+import { setTaskHover } from "./TaskRing";
 
 /*
  * 右侧栏的「任务」页签：随手记任务和备注，记下的进「进展记录/进行中.md」。
@@ -75,8 +76,6 @@ type Scope = "all" | "selection" | TaskCard;
 const draftAtom = atom<Draft>({ kind: "task", text: "" });
 const scopeAtom = atom<Scope>("all");
 const tagAtom = atom<string | null>(null);
-/** 下一条要关联到的卡片（右键「添加任务」带过来的）；记下一条或者点掉以后清空 */
-const targetAtom = atom<TaskCard | null>(null);
 const focusAtom = atom(0);
 let focusHandled = 0;
 
@@ -217,7 +216,6 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
   const [draft, setDraft] = useAtom(draftAtom, { store });
   const [scope, setScope] = useAtom(scopeAtom, { store });
   const [tag, setTag] = useAtom(tagAtom, { store });
-  const [target, setTarget] = useAtom(targetAtom, { store });
   const focus = useAtomValue(focusAtom, { store });
   // auto：选中了卡片就关联；on：没选中卡片也把眼前的东西（白板、论文那一页、笔记）挂上；off：这一条不关联
   const [attach, setAttach] = useState<"auto" | "on" | "off">("auto");
@@ -228,6 +226,8 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
     alive.current = true;
     return () => {
       alive.current = false;
+      // 页签切走、收起时鼠标不会再发「移开了」，这里把画布上压暗的还原
+      setTaskHover(null);
     };
   }, []);
   useEffect(() => {
@@ -267,10 +267,9 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
     }
   }
 
-  // 这一条会关联到哪：右键带过来的那一张，或者画布上选中的
-  const linking: TaskCard[] = target
-    ? [target]
-    : attach === "off"
+  // 这一条会关联到哪：画布上选中的卡片和分组框
+  const linking: TaskCard[] =
+    attach === "off"
       ? []
       : selection.cards
           .slice(0, MAX_LINKED)
@@ -298,7 +297,6 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
     }, true).then((added) => {
       if (!added) return;
       setDraft((value) => ({ ...value, text: "" }));
-      setTarget(null);
       if (alive.current) setAttach("auto");
     });
   };
@@ -414,9 +412,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           {linking.length > 0 ? (
             <span
               className="bg-primary/10 text-primary inline-flex max-w-full items-center gap-1 rounded-full py-0.5 pr-1 pl-2 text-[11px]"
-              title={
-                !target && selection.cards.length > MAX_LINKED ? t("tasks.linkLimit", { count: MAX_LINKED }) : undefined
-              }
+              title={selection.cards.length > MAX_LINKED ? t("tasks.linkLimit", { count: MAX_LINKED }) : undefined}
             >
               <Link2 className="size-3 shrink-0" />
               <span className="truncate">{t("tasks.linkTo", { label: linkingLabel })}</span>
@@ -425,7 +421,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
                 className="hover:bg-primary/15 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full"
                 title={t("tasks.unlink")}
                 aria-label={t("tasks.unlink")}
-                onClick={() => (target ? setTarget(null) : setAttach("off"))}
+                onClick={() => setAttach("off")}
               >
                 <X className="size-3" />
               </button>
@@ -588,7 +584,16 @@ function Row({
   // 关联了卡片的，点标题就去画布上找它；没关联的，点标题看详细内容
   const cardLink = item.links.find((link) => linkedCards(record, { links: [link] }).length > 0);
   return (
-    <div className="group/row hover:bg-accent/50 -mx-1.5 flex items-start gap-2 rounded-[6px] px-1.5 py-1">
+    <div
+      className="group/row hover:bg-accent/50 -mx-1.5 flex items-start gap-2 rounded-[6px] px-1.5 py-1"
+      // 鼠标停在这一条上：画布上它关联的卡片保持原样，别的变淡
+      onMouseEnter={() =>
+        setTaskHover(
+          linkedCards(record, item).map(({ board, card }) => ({ board: ResearchFolder.toAbsolute(board, root), card })),
+        )
+      }
+      onMouseLeave={() => setTaskHover(null)}
+    >
       {item.kind === "note" ? (
         <span className="bg-muted-foreground/50 mx-1 mt-1.5 size-1.5 shrink-0 rounded-full" />
       ) : (
@@ -694,14 +699,13 @@ TaskPanel.toggle = async () => {
 
 /**
  * 别处要用「任务」页签时调：把它打开、切到前面，光标放进输入框。
- * linkTo：下一条关联到这张卡片（右键「添加任务」）；only：清单只显示这张卡片的（点画布上的进度环）。
+ * only：清单只显示这张卡片的（点画布上的进度环）。右键「添加任务」不用带参数：输入框自己跟着画布上选中的走。
  */
-export function openTaskPanel(request: { linkTo?: TaskCard; only?: TaskCard } = {}): void {
+export function openTaskPanel(request: { only?: TaskCard } = {}): void {
   if (!ResearchFolder.getRoot()) {
     toast.warning(i18next.t("nodeRecord.noProject", { ns: "research" }));
     return;
   }
-  if (request.linkTo) store.set(targetAtom, request.linkTo);
   if (request.only) store.set(scopeAtom, request.only);
   TaskPanel.open();
   if (!request.only) store.set(focusAtom, (value) => value + 1);

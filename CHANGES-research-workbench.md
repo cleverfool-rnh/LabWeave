@@ -1755,3 +1755,21 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `app/src/locales/zh_CN.yml`、`en.yml`：加 `research.shell.rail.tasks`、`research.nodeRecord.tasks` 一组、`panel.showTasks`；删掉只有便签用的 `float`、`toggleFloat`、`pending`、`empty`、`minimize`、`expand`、`close`、`inspect`、`panel.showFloat`；`noProject`、`attachHint`、`noContext`、`panel.emptyCurrent` 改成书面说法、不再提便签。`zh_TW.yml` 重新生成。
 - 以前便签记在浏览器存储里的位置（`labweave-record-float:` 开头的条目）不再读，留着不碍事。
 - 测试：`NodeRecord.test.ts` 加两条（一条关联了哪些卡片、按标签和卡片筛选、路径大小写和斜杠；卡片的叫法）；`ResearchSession.test.ts`、`AppShutdown.test.ts` 跟着加 `tasks`。
+
+### 146. 画布上的任务进度环，清单和画布联动（2026-12-02）
+
+分支 `canvas-tasks`。原来一条任务关联到卡片，只是清单里多一条链接，画布上那张卡片什么都不显示。现在关联了任务的卡片或分组框，右上角有一个进度环；清单和画布两边能互相找到。
+
+- `app/src/core/research/TaskRing.ts`（新）
+  - `countTasks`：从 `进展记录/进行中.md` 数出这块白板上每张卡片、每个分组框各关联了几项任务、完成了几项。只数任务，备注不算；一条任务关联两张卡片，两张都算；关联到别的白板、整块白板、论文的不算。
+  - 画环：没有任务不画；有任务一项没完成是空环；完成一部分按比例走一段（蓝色，从正上方顺时针）；全部完成是整圈加对勾（绿色）。环的圆心在卡片上边线上、离右上角往左 26，让开角上的详细信息按钮和「本阶段变更」的橙点；缩得很小时半径不小于 6 像素，位置跟着往左让。收进分组框里看不见的卡片不画；历史阶段里的白板、项目外的白板不画；导出图片、复制为图片时不画。
+  - 鼠标移到环上，上方显示一行「2 项未完成，共 3 项」或「3 项任务均已完成」。
+  - 点环：「任务」页签打开，清单只显示这张卡片的任务和备注（筛选条上多一粒卡片名，点它取消）。
+  - 记录文件改了（页签里加了、勾了，阶段总结封存了，切回窗口）就重读重算，所以阶段总结之后做完的环自己就没了。
+  - `setTaskHover`：鼠标停在清单的一条上时，这块白板上和它无关的卡片盖一层半透明的底色变淡；关联的是分组框时，框里的卡片也保持原样；分组框本身不压。关联的卡片不在这块白板上、或者已经删了，就不变淡。
+- `app/src/core/render/canvas2d/renderer.tsx`：画完卡片和「本阶段变更」的标记之后画进度环；加一个出图时的标记 `forSnapshot`，出图不画环。
+- `ControllerNodeEdit.tsx`：在环上按下、又在同一个环上松开，算点了环；连点两下环不进入改字。`ControllerEntityClickSelectAndMove.tsx`、`ControllerRectangleSelect.tsx`：按在环上不选中、不拖动卡片，也不开始框选。
+- `app/src/components/context-menu-content.tsx`：选中卡片或分组框时，右键菜单「标记为」那一段最前面加「添加任务」，打开「任务」页签并把光标放进输入框；输入框下面已经写着「关联到：某某」。
+- `TaskPanel.tsx`：清单每一条加上鼠标移入移出时通知画布；页签切走时把画布还原。
+- `app/src/locales/zh_CN.yml`、`en.yml`：`research.nodeRecord.tasks` 下加 `add`、`ringOpen`、`ringDone`。`zh_TW.yml` 重新生成。
+- 测试：新加 `TaskRing.test.ts`（计数的几种情况、旧四节文件、环的位置和大小、点不点得中、三种环的画法、提示文字、点环、不该画的几种情况、记录变了跟着变、悬停变淡）。
