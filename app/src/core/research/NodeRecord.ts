@@ -81,7 +81,7 @@ export function trackRecordWrite<T>(task: Promise<T>): Promise<T> {
   return task;
 }
 
-/** 等便签、记录面板和封存正在写的文件全部落盘 */
+/** 等「任务」页签、记录面板和封存正在写的文件全部落盘 */
 export async function flushNodeRecordWrites(): Promise<void> {
   while (pendingRecordWrites.size > 0) {
     await Promise.allSettled([...pendingRecordWrites]);
@@ -1342,15 +1342,76 @@ export async function openRecordLink(root: string, record: NodeRecord, link: Rec
   );
 }
 
+/** 这一条关联到了哪些卡片或分组框。board 是白板相对项目文件夹的路径，card 是编号 */
+export function linkedCards(
+  record: Pick<NodeRecord, "path">,
+  item: Pick<RecordItem, "links">,
+): { board: string; card: string }[] {
+  const cards: { board: string; card: string }[] = [];
+  for (const link of item.links) {
+    const resolved = resolveRecordLinkPath(record.path, link.href);
+    const card = /^node=(.+)$/.exec(resolved?.fragment ?? "")?.[1];
+    if (resolved && card && /\.prg$/i.test(resolved.path)) cards.push({ board: resolved.path, card });
+  }
+  return cards;
+}
+
+/** 两个相对路径是不是同一块白板。Windows 和 macOS 的文件名默认不分大小写，斜杠方向也可能不同 */
+export function sameBoard(a: string, b: string): boolean {
+  const key = (path: string) => path.replace(/\\/g, "/").normalize("NFC").toLowerCase();
+  return key(a) === key(b);
+}
+
+/**
+ * 清单按条件只留一部分时，这一条留不留。tag：带这个标签的；
+ * scope：关联到这块白板（相对项目文件夹的路径）上这几张卡片里任何一张的。两样都给就要都满足
+ */
+export function matchesRecordFilter(
+  record: Pick<NodeRecord, "path">,
+  item: Pick<RecordItem, "links" | "tags">,
+  filter: { tag?: string | null; scope?: { board: string; cards: readonly string[] } },
+): boolean {
+  if (filter.tag && !item.tags.includes(filter.tag)) return false;
+  const scope = filter.scope;
+  return (
+    !scope ||
+    linkedCards(record, item).some(({ board, card }) => sameBoard(board, scope.board) && scope.cards.includes(card))
+  );
+}
+
+/** 卡片或分组框上的字：第一行，太长就截断；上面没有字给空的 */
+export function cardLabel(entity: unknown): string {
+  const words =
+    entity && typeof entity === "object" && "text" in entity && typeof entity.text === "string"
+      ? entity.text.trim().split("\n")[0]
+      : "";
+  return words.length > 30 ? `${words.slice(0, 30)}…` : words;
+}
+
+/** 给项目里的一个文件（可以带卡片、页码、标题）做一条链接；文件不在项目里给 undefined */
+export async function linkToTarget(
+  root: string,
+  record: NodeRecord,
+  target: { path: string; fragment?: string; label: string },
+): Promise<RecordLink | undefined> {
+  const { ResearchFolder } = await import("./ResearchFolder");
+  if (!ResearchFolder.isInside(target.path, root)) return undefined;
+  const directory = ResearchFolder.toAbsolute(record.path.split("/").slice(0, -1).join("/"), root);
+  const href =
+    ResearchFolder.toRelative(target.path, directory).split("/").map(encodeURIComponent).join("/") +
+    (target.fragment ? `#${encodeURIComponent(target.fragment)}` : "");
+  const link = { label: target.label, href };
+  await resolveRecordLink(root, record, link);
+  return link;
+}
+
 export async function currentContextLink(root: string, record: NodeRecord): Promise<RecordLink | undefined> {
-  const [{ store, activeResourceTabAtom }, { DocumentTab }, { Project }, { ResearchFolder }, { parseOutline }] =
-    await Promise.all([
-      import("@/state"),
-      import("./DocumentTab"),
-      import("@/core/Project"),
-      import("./ResearchFolder"),
-      import("./NoteHeadings"),
-    ]);
+  const [{ store, activeResourceTabAtom }, { DocumentTab }, { Project }, { parseOutline }] = await Promise.all([
+    import("@/state"),
+    import("./DocumentTab"),
+    import("@/core/Project"),
+    import("./NoteHeadings"),
+  ]);
   const active = store.get(activeResourceTabAtom);
   let path: string;
   let fragment = "";
@@ -1378,16 +1439,8 @@ export async function currentContextLink(root: string, record: NodeRecord): Prom
     if (selected) {
       fragment = `node=${selected.uuid}`;
       // 选中了卡片：链接叫卡片上的字，比叫白板的文件名看得懂
-      const words = "text" in selected && typeof selected.text === "string" ? selected.text.trim().split("\n")[0] : "";
-      if (words) label = words.length > 30 ? `${words.slice(0, 30)}…` : words;
+      label = cardLabel(selected) || label;
     }
   } else return undefined;
-  if (!ResearchFolder.isInside(path, root)) return undefined;
-  const directory = ResearchFolder.toAbsolute(record.path.split("/").slice(0, -1).join("/"), root);
-  const href =
-    ResearchFolder.toRelative(path, directory).split("/").map(encodeURIComponent).join("/") +
-    (fragment ? `#${encodeURIComponent(fragment)}` : "");
-  const link = { label, href };
-  await resolveRecordLink(root, record, link);
-  return link;
+  return linkToTarget(root, record, { path, fragment, label });
 }

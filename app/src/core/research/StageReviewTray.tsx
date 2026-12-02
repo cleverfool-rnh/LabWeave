@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { NODE_RECORD_CHANGED_EVENT } from "./NodeRecord";
-import { recordErrorText } from "./NodeRecordFloat";
+import { recordErrorText } from "./NodeRecordText";
 import { NODE_TYPES, isNode, type NodeType } from "./ProjectRecord";
 import { followReportLink } from "./ReportLinks";
 import { reportErrorText, reportTaskAtom } from "./ReportTask";
@@ -99,7 +99,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
     // cardsNow 每次渲染都是新的函数，不能放进依赖里；它用到的就是下面这几样
   }, [project, root, board, marks]);
   const { cards, removed } = listed;
-  // 整理着的时候在便签里又记了一条、勾了一条：「你记的」那一组跟着变
+  // 整理着的时候在「任务」页签里又记了一条、勾了一条：「你记的」那一组跟着变
   useEffect(() => {
     const changed = () => void refreshReviewRecords().catch(stageReviewFailed);
     window.addEventListener(NODE_RECORD_CHANGED_EVENT, changed);

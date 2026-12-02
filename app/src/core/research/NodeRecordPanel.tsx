@@ -20,7 +20,6 @@ import {
   Plus,
   RefreshCw,
   Square,
-  StickyNote,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -50,7 +49,7 @@ import {
   type RecordLink,
   type RecordKind,
 } from "./NodeRecord";
-import { projectName, recordErrorText, showRecordFloat, useRecordText, type Translate } from "./NodeRecordFloat";
+import { projectName, recordErrorText, useRecordText, type Translate } from "./NodeRecordText";
 import { importRecordImages, loadRecordImagePreview, pasteRecordImage } from "./NodeRecordMedia";
 import { ResearchFolder } from "./ResearchFolder";
 
@@ -81,7 +80,7 @@ const emptyCurrent = (): NodeRecord => ({
   links: [],
 });
 
-/** 读一段记录；别处改了（便签、定格、切回窗口）就重读。同一段重读时先留着旧的，免得闪一下 */
+/** 读一段记录；别处改了（「任务」页签、阶段总结、切回窗口）就重读。同一段重读时先留着旧的，免得闪一下 */
 function useRecord(root: string, name: string) {
   const [record, setRecord] = useState<NodeRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1101,12 +1100,14 @@ export function NodeRecordPanel({
             className="h-8 px-2 text-xs"
             disabled={locked}
             onClick={() => {
-              showRecordFloat(root);
               onClose();
+              void import("./TaskPanel")
+                .then(({ openTaskPanel }) => openTaskPanel())
+                .catch((cause) => toast.error(recordErrorText(cause)));
             }}
           >
-            <StickyNote className="size-3.5" />
-            {t("panel.showFloat")}
+            <ListTodo className="size-3.5" />
+            {t("panel.showTasks")}
           </Button>
         </div>
       </DialogContent>

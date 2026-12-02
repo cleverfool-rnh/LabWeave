@@ -3217,6 +3217,7 @@ research:
       library: 文獻庫
       summary: 階段總結
       summaryNeedsWorkspace: 階段總結（打開白板後可用）
+      tasks: 任務
       settings: 設置
     setRootFailed: "研究文件夾 {{path}} 暫時用不了：{{message}}"
     restoreFailed: "沒能重新打開白板 {{path}}：{{message}}"
@@ -4006,9 +4007,25 @@ research:
       noNode: 這個項目尚未總結，請先做一次階段總結
       noBoard: 這個階段保存快照時還沒有這塊白板（或者它當時用的是別的名字）
   nodeRecord:
-    float: 便籤
-    toggleFloat: 便籤：記錄任務和備註
-    noProject: 先選一個項目，再用便籤
+    noProject: 請先選擇項目文件夾，再記錄任務和備註
+    tasks:
+      title: 任務
+      linkTo: "關聯到：{{label}}"
+      andMore: " 等 {{count}} 項"
+      linkLimit: "所選內容超過 {{count}} 項，僅關聯前 {{count}} 項。需要關聯更多時，可將它們放入一個分組框，再關聯到分組框"
+      unlink: 取消關聯
+      nothingSelected: 未選中
+      onlySelected: 所選內容
+      onlySelectedNow: "所選內容：{{label}}"
+      onlySelectedHint: 僅顯示與畫布上所選內容關聯的項
+      onlyCard: "僅顯示與「{{label}}」關聯的項，點擊取消"
+      onlyTag: "僅顯示帶 #{{tag}} 標籤的項"
+      empty: 暫無任務和備註。在上方輸入內容，按回車添加。
+      noMatch: 沒有符合篩選條件的項
+      clearFilter: 清除篩選
+      locate: "在畫布上定位「{{label}}」"
+      details: 查看詳細內容
+      detailsOf: "查看「{{text}}」的詳細內容"
     kind:
       task: 任務
       note: 備註
@@ -4023,26 +4040,20 @@ research:
       task: 輸入任務，按回車添加；#標籤
       note: 輸入備註，按回車添加；#標籤
     attach: 關聯當前內容
-    attachHint: 記的時候順手掛上眼前的東西：選中的卡片、打開的論文那一頁、正在看的筆記
-    noContext: 眼前沒有能關聯的東西（要是項目裡的白板、論文或筆記），這一條沒掛鏈接
-    pending: "{{count}} 項未完成"
+    attachHint: 添加時關聯當前內容：所選卡片、正在閱讀的論文頁面或筆記
+    noContext: 當前沒有可關聯的內容（須為項目內的白板、論文或筆記），這一條未添加關聯
     sinceNode: "本階段第 {{days}} 天"
     noNode: 尚未總結
-    empty: 還沒記過東西。在上面敲一句，回車就記下了。
     more: "還有 {{count}} 條"
     less: 收起
     untitled: （沒有文字）
     markDone: "將「{{text}}」標記為已完成"
     markPending: "將「{{text}}」標記為未完成"
     openFile: 打開記錄文件
-    minimize: 收起
-    expand: 展開
-    close: 關掉便籤
     reloaded: 記錄在別處改過，已經重新讀了一遍，請再點一次
     failed: "沒記成：{{error}}"
     sealFailed: "快照已保存，但手填的記錄未能封存：{{error}}。處理後再保存一次快照即可補上。"
     showAll: 查看全部：查看完整內容、修改、貼圖，也能查看以前的階段
-    inspect: "在記錄面板裡看「{{text}}」"
     imageCount: "{{count}} 張圖"
     panel:
       title: 進展記錄
@@ -4054,7 +4065,7 @@ research:
       missing: "「{{name}}」這份記錄的文件找不到了。"
       refresh: 刷新
       loading: 正在讀記錄
-      emptyCurrent: 本階段還沒有記錄。在下面填一條，或者用便籤隨手記。
+      emptyCurrent: 本階段還沒有記錄。在下方添加一條，或在右側欄的「任務」頁籤中記錄。
       emptyGroup:
         open: 沒有未完成的任務
         finished: 沒有已完成的任務
@@ -4093,7 +4104,7 @@ research:
       saveChanges: 保存修改
       otherLinks: 文件裡別處的鏈接
       openFile: 打開原文件
-      showFloat: 顯示便籤
+      showTasks: 打開「任務」頁籤
     errors:
       conflict: 記錄文件在別處改過了
       documentBusy: 記錄文件正開著，裡面有還沒保存的改動，先把它保存了
