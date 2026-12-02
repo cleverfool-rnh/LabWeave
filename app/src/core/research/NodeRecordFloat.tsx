@@ -369,7 +369,8 @@ function Float({ root, preference, revision }: { root: string; preference: Float
     })().catch((cause) => toast.error(recordErrorText(cause)));
 
   const pending = sectionItems(record, "todo").length;
-  const since = days === undefined ? t("noNode") : days === 0 ? t("sinceToday") : t("sinceNode", { days });
+  // 做总结的当天算新阶段的第 1 天
+  const since = days === undefined ? t("noNode") : t("sinceNode", { days: days + 1 });
   const icon = "size-6";
 
   return (

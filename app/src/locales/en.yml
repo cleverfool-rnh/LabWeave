@@ -3897,11 +3897,11 @@ research:
       done: "Added to the activity record: {{mark}} ({{count}})"
       outside: This board is not inside the current project folder, so nothing was recorded
   snapshot:
-    since: Since last summary
+    since: Changes this stage
     counts: "New {{added}} · Edited {{edited}} · Removed {{removed}}"
     sinceNodeHint: "Compared with “{{title}}”: new cards are outlined, edited ones have a dot at the top right, removed ones leave a faint shadow"
     sinceFirstHint: "No stage summary yet, so this compares with the earliest snapshot ({{time}}): new cards are outlined, edited ones have a dot at the top right, removed ones leave a faint shadow"
-    none: No snapshot yet. Freeze one with “Stage summary” in the left rail; then “Since last summary” becomes available
+    none: No snapshot yet. Save one with “Stage summary” in the left rail; then “Changes this stage” becomes available
     failed: "The snapshot could not be taken: {{error}}"
     errors:
       noProject: No project folder is chosen yet, so there is nothing to snapshot
@@ -3914,25 +3914,25 @@ research:
       weekly: Weekly report
       review: Self review
   lookback:
-    open: Look back
-    openHint: See this board as it was frozen at the last node, with what was added, edited and removed since the node before it. From there you can step back node by node
-    noNodeHint: Looking back is available after your first stage summary
-    tabName: "Look back · {{node}} · {{board}}"
-    previous: Previous node
-    next: Next node
+    open: Past stages
+    openHint: See this board as it was when the last stage's snapshot was saved, with what was added, edited and removed since the stage before it. From there you can step back stage by stage
+    noNodeHint: Past stages are available after your first stage summary
+    tabName: "Past stage · {{node}} · {{board}}"
+    previous: Previous stage
+    next: Next stage
     now: Now
-    nowHint: Close the look-back and return to the board as it is now
+    nowHint: Leave past stages and return to the board as it is now
     since: "Compared with “{{title}}”"
     firstSnapshot: "the snapshot of {{time}}"
     first: This is the first record, so there is nothing earlier to compare with and every card counts as new
     counts: "{{added}} new · {{edited}} edited · {{removed}} removed"
     note: "Written then: {{note}}"
     report: Open report
-    readOnly: This is a look-back and is read-only. Changes made here are not saved
-    failed: "The look-back could not be opened: {{error}}"
+    readOnly: Past stages are read-only. Changes made here are not saved
+    failed: "The past stage could not be opened: {{error}}"
     errors:
-      noNode: This project has no node yet. Do a stage summary first
-      noBoard: This board did not exist yet when that node was frozen (or it had another name)
+      noNode: This project has no stage summary yet. Do one first
+      noBoard: This board did not exist yet when that stage's snapshot was saved (or it had another name)
   nodeRecord:
     float: Sticky note
     toggleFloat: "Sticky note: jot down to-dos, progress, problems and next steps"
@@ -3956,8 +3956,7 @@ research:
     attachHint: Attach what is in front of you to the note — the selected card, the open page of a paper, the note you are reading
     noContext: Nothing here can be linked (it has to be a board, paper or note in the project), so this item has no link
     pending: "{{count}} to do"
-    sinceNode: "{{days}} days since the last summary"
-    sinceToday: Summarised today
+    sinceNode: "Day {{days}} of this stage"
     noNode: No summary yet
     empty: Nothing noted yet. Type a line above and press Enter.
     more: "{{count}} more"
@@ -3971,21 +3970,21 @@ research:
     close: Close the sticky note
     reloaded: The record was changed elsewhere and has been read again. Please click once more
     failed: "Could not note that: {{error}}"
-    sealFailed: "The node is frozen, but the hand-written record was not sealed into it: {{error}}. Fix that and freeze again to fill it in."
-    showAll: "Show all: read, edit, add pictures, and look at earlier nodes"
+    sealFailed: "The snapshot is saved, but the hand-written record was not sealed into it: {{error}}. Fix that and save the snapshot again to fill it in."
+    showAll: "Show all: read, edit, add pictures, and look at earlier stages"
     inspect: "Show “{{text}}” in the record panel"
     imageCount: "{{count}} pictures"
     panel:
       title: Progress record
-      subtitle: Notes since the last node are under “In progress”. Freezing seals them, and carries what is still open into the next stretch
-      choose: Which stretch to show
+      subtitle: Notes since the last stage summary are under “In progress”. A stage summary seals them, and carries what is still open into the next stage
+      choose: Choose a stage
       current: In progress
       sealed: Sealed, read-only
-      sealedHint: "This was sealed when “{{name}}” was frozen and is read-only. To change it, use “Open the file” below."
+      sealedHint: "This was sealed at the stage summary “{{name}}” and is read-only. To change it, use “Open the file” below."
       missing: "The file for “{{name}}” can't be found."
       refresh: Refresh
       loading: Reading the record
-      emptyCurrent: Nothing noted in this stretch yet. Add an item below, or jot things down with the sticky note.
+      emptyCurrent: Nothing noted in this stage yet. Add an item below, or jot things down with the sticky note.
       emptySection:
         done: No progress yet
         todo: No to-dos
@@ -4058,15 +4057,15 @@ research:
     boardCounts: "Board: new {{added}} · edited {{edited}} · removed {{removed}}"
     paperCounts: "Paper: {{annotations}} annotations · {{excerpts}} excerpts"
     noteSaved: "Note: edited"
-    empty: Nothing has been recorded since the last summary. You can freeze right away, or leave and get some work done first.
+    empty: Nothing has been recorded in this stage. You can save the snapshot right away, or leave the review first.
     notePlaceholder: What do you want to say this time? A few plain sentences will do; optional
     type: This is a
     picked: "{{picked}} of {{total}} picked"
-    freeze: Freeze only
-    freezeHint: Take a node snapshot without asking the AI to write. Later comparisons start from here
-    summarize: Freeze and write the report
-    summarizeHint: After freezing, the report and slides are generated in the background and saved to the project's “汇报” folder
-    frozen: "“{{title}}” is frozen; later comparisons start from here"
+    freeze: Save snapshot only
+    freezeHint: Save a snapshot of this stage without generating a report. Later changes are counted from here
+    summarize: Save snapshot and write the report
+    summarizeHint: After the snapshot is saved, the report and slides are generated in the background and saved to the project's “汇报” folder
+    frozen: "The snapshot of “{{title}}” is saved; later changes are counted from here"
     leave: Leave the review
     toggleBusy: A stage summary review is in progress; use this switch after leaving it
     failed: "That didn't work: {{error}}"
@@ -4093,9 +4092,9 @@ research:
     cancel: Cancel
     close: Close
     errors:
-      busy: The previous report is still being generated. Wait for it to finish or cancel it; for now you can use “Freeze only”
+      busy: The previous report is still being generated. Wait for it to finish or cancel it; for now you can use “Save snapshot only”
       nothingPicked: Nothing is ticked and no note is written, so there is nothing to write about. Tick a few items or type a sentence and try again
-      aiNotConfigured: The AI API is not set up yet. Fill in the endpoint and model under Settings › AI; for now you can use “Freeze only”
+      aiNotConfigured: The AI API is not set up yet. Fill in the endpoint and model under Settings › AI; for now you can use “Save snapshot only”
       rateLimited: The AI API is rate limited. Try again later
       network: Cannot reach the AI API. Check your connection and API settings
       timeout: The AI took too long. Try again later, or tick fewer items
