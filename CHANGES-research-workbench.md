@@ -1709,3 +1709,8 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 前端：新文件 `app/src/core/research/AppUpdate.ts`；`App.tsx` 接入启动检查和关闭流程；`about.tsx` 加按钮；文案在 `appUpdate` 下。
 - `CLAUDE.md`：联网例外加一条；安全底线里去掉「自动更新」，改成写明应用内更新的三个条件。
 - 测试：`AppUpdate.test.ts` 7 条，`app_update.rs` 里 2 条（从发布列表里挑出最新的、带 `latest.json` 的那一版）。
+
+### 141. 0.3.2 内测版（2026-12-02）
+
+- 内容是 0.3.1 加上第 139、140 条。这一版起带应用内更新；装着 0.3.1 及以前的要手动装一次 0.3.2。
+- `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.1` 改成 `0.3.2`。
