@@ -3954,6 +3954,9 @@ research:
       locate: "Locate “{{label}}” on the canvas"
       details: Show details
       detailsOf: "Show details of “{{text}}”"
+      add: Add task
+      ringOpen: "{{open}} not completed, {{total}} in total"
+      ringDone: "All {{total}} tasks completed"
     kind:
       task: Task
       note: Note

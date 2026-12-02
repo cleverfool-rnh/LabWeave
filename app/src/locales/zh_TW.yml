@@ -4073,6 +4073,9 @@ research:
       locate: "在畫布上定位「{{label}}」"
       details: 查看詳細內容
       detailsOf: "查看「{{text}}」的詳細內容"
+      add: 添加任務
+      ringOpen: "{{open}} 項未完成，共 {{total}} 項"
+      ringDone: "{{total}} 項任務均已完成"
     kind:
       task: 任務
       note: 備註
