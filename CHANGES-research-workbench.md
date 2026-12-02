@@ -1727,3 +1727,12 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `app/src/locales/zh_CN.yml`、`en.yml`：`research.nodeRecord` 下新加 `kind`、`group`、`state`、`placeholder.task`、`placeholder.note`、`panel.emptyGroup`、`panel.itemKind`；删掉 `short`、`section`、`panel.emptySection`、`panel.itemSection` 和 `stageReview.recordDone`；便签按钮的说明、未完成数、勾选的无障碍说明、面板副标题和改一条时的提示跟着改。`zh_TW.yml` 重新生成。
 - 测试：`NodeRecord.test.ts` 新加新格式读写、标签识别、旧四节按上面的对应读出来、转格式（内容一条不少、再转一次不变、CRLF、新旧小节混着的文件）、只转 `进行中.md` 不转封存的、带到下一阶段的新规则；`NodeRecordPanel.test.tsx`、`StageReport.test.ts`、`StageReview.test.ts`、`ResearchReport.test.ts` 跟着改。
 - 这一条不动界面位置：便签浮窗还在，下一步才换成右侧栏的页签。
+
+### 144. 任务和备注：在开发版里看过后改的三处（2026-12-02）
+
+分支 `canvas-tasks`。第 142、143 条做完后在开发版里逐个界面截了图，看出来三处，改掉。
+
+- 记录面板里标签和标题一样粗、一样深，便签里却是浅色小字。`NodeRecord.ts` 新加 `splitByTags`（把一句话按这一条认出来的标签切开），`NodeRecordPanel.tsx` 用它把标题里的标签显示成浅色、不加粗；文字本身不动。
+- 封存的记录是只读的，未完成的任务原来和备注一样前面是个圆点，分不出来。`NodeRecordPanel.tsx`：只读时未完成的任务前面改成一个空框，已完成的照旧是对勾。
+- 历史阶段条上的「和「某某」比」改成「与「某某」对比」，和状态条上「本阶段变更」的说明一个说法。`zh_CN.yml` 的 `research.lookback.since`，`zh_TW.yml` 重新生成。
+- 测试：`NodeRecord.test.ts` 加 `splitByTags` 一条。

@@ -332,6 +332,20 @@ function tagsIn(line: string): string[] {
   return [...source.matchAll(tagPattern)].map((match) => match[1]);
 }
 
+/** 把一句话按标签切开，界面上好把标签显示得浅一些。只切这一条认出来的标签（tags），别的 # 原样留着 */
+export function splitByTags(text: string, tags: readonly string[]): { text: string; tag: boolean }[] {
+  const parts: { text: string; tag: boolean }[] = [];
+  let last = 0;
+  for (const match of text.matchAll(tagPattern)) {
+    if (!tags.includes(match[1])) continue;
+    if (match.index > last) parts.push({ text: text.slice(last, match.index), tag: false });
+    parts.push({ text: match[0], tag: true });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length || parts.length === 0) parts.push({ text: text.slice(last), tag: false });
+  return parts;
+}
+
 /** A deterministic title suggestion, retaining uncertainty; the original detail is never rewritten. */
 export function summarizeRecordItem(text: string): string {
   const details = markdownLines(text).lines;

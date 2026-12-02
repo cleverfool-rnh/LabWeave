@@ -3994,7 +3994,7 @@ research:
     next: 下一阶段
     now: 现在
     nowHint: 退出历史阶段，回到当前白板
-    since: "和「{{title}}」比"
+    since: "与「{{title}}」对比"
     firstSnapshot: "{{time}} 的快照"
     first: 这是第一份记录，前面没有可以比的，卡片都算新加的
     counts: "新 {{added}} · 改 {{edited}} · 删 {{removed}}"

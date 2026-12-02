@@ -19,6 +19,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Square,
   StickyNote,
   X,
 } from "lucide-react";
@@ -41,6 +42,7 @@ import {
   RECORD_GROUPS,
   RECORD_KINDS,
   setRecordItemDone,
+  splitByTags,
   summarizeRecordItem,
   updateRecordItem,
   type NodeRecord,
@@ -240,9 +242,13 @@ function ItemRow({
         focused && "bg-primary/5 ring-primary/30 -mx-1 px-1 ring-1",
       )}
     >
-      {/* 备注前面是个圆点；任务能勾的是勾选框，封存的只读：已完成的打勾，没完成的也是圆点 */}
-      {item.kind === "task" && !onToggle && item.done ? (
-        <Check className="text-primary mt-0.5 size-4 shrink-0" />
+      {/* 备注前面是个圆点；任务能勾的是勾选框，封存的只读：已完成的打勾，没完成的是个空框 */}
+      {item.kind === "task" && !onToggle ? (
+        item.done ? (
+          <Check className="text-primary mt-0.5 size-4 shrink-0" />
+        ) : (
+          <Square className="text-muted-foreground/60 mt-0.5 size-4 shrink-0" />
+        )
       ) : item.kind === "task" && onToggle ? (
         <input
           type="checkbox"
@@ -263,7 +269,15 @@ function ItemRow({
               item.done && onToggle && "text-muted-foreground",
             )}
           >
-            {title}
+            {splitByTags(title, item.tags).map((part, index) =>
+              part.tag ? (
+                <span key={index} className="text-muted-foreground font-normal">
+                  {part.text}
+                </span>
+              ) : (
+                part.text
+              ),
+            )}
           </p>
           {onEdit && (
             <Button
