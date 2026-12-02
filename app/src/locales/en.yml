@@ -2749,6 +2749,30 @@ common:
     lineBreak: New Line
     exitEdit: Exit Edit Mode
 
+appUpdate:
+  check: Check for Updates
+  checking: Checking…
+  upToDate: You're up to date ({{version}}).
+  busy: An update is already being checked or downloaded.
+  available:
+    title: Update Available
+    description: LabWeave {{version}} is available. You have {{currentVersion}}.
+    howItWorks: Open boards are saved and closed first, and LabWeave restarts when the update is installed.
+    later: Later
+    update: Update Now
+  downloading: Downloading update… {{percent}}%
+  downloadingSize: Downloading update… {{size}} MB
+  restarting: Update downloaded. Saving and closing boards…
+  cancelled: Update cancelled. You'll be reminded the next time LabWeave starts.
+  installedOnNextLaunch: The update is installed and takes effect the next time LabWeave starts.
+  errors:
+    APP_UPDATE_CHECK_FAILED: Couldn't check for updates. Check your network connection and try again.
+    APP_UPDATE_DOWNLOAD_FAILED: Couldn't download the update. Check your network connection and try again.
+    APP_UPDATE_SIGNATURE_INVALID: The update package failed signature verification, so the update was stopped. Download it manually from the releases page.
+    APP_UPDATE_INSTALL_FAILED: Couldn't install the update. Download and install it manually from the releases page.
+    APP_UPDATE_NOT_READY: The update is no longer available. Check for updates again.
+    unknown: "Update failed: {{message}}"
+
 projectOwnership:
   alreadyOpen: Switched to the open tab.
   notFound: Project file does not exist.

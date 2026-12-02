@@ -8,6 +8,12 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Project, ResearchSaveRefusedError } from "@/core/Project";
 import { startActivityLog, trackActivityBoards } from "@/core/research/ActivityLog";
 import { confirmSaveBeforeClose, requestCloseResearchApp } from "@/core/research/AppShutdown";
+import {
+  cancelAppUpdateOnClose,
+  finishAppUpdateOnClose,
+  isAppUpdateWaitingForClose,
+  scheduleStartupUpdateCheck,
+} from "@/core/research/AppUpdate";
 import { NodeRecordFloat } from "@/core/research/NodeRecordFloat";
 import { startSnapshotSchedule } from "@/core/research/Snapshot";
 import { persistResearchSession, registerResearchSession } from "@/core/research/ResearchSession";
@@ -293,6 +299,7 @@ export default function App() {
   useEffect(() => startActivityLog(), []);
   // 快照：超过 7 天没拍就自动拍一份
   useEffect(() => startSnapshotSchedule(), []);
+  useEffect(() => scheduleStartupUpdateCheck(), []);
   useEffect(() => {
     trackActivityBoards(tabs.filter((tab): tab is Project => tab instanceof Project && !tab.closing));
   }, [tabs]);
@@ -308,11 +315,12 @@ export default function App() {
       .onCloseRequested(async (e) => {
         e.preventDefault();
         const appWindow = getCurrentWindow();
-        await requestCloseResearchApp({
+        const closed = await requestCloseResearchApp({
           saveWindowState: () => saveWindowState(StateFlags.SIZE | StateFlags.POSITION | StateFlags.MAXIMIZED),
           hideWindow: () => appWindow.hide(),
           showWindow: () => appWindow.show(),
-          destroyWindow: () => appWindow.destroy(),
+          // 下载好了新版、正等着关窗口：白板都存好以后装好新版再重启，不直接退出
+          destroyWindow: () => (isAppUpdateWaitingForClose() ? finishAppUpdateOnClose() : appWindow.destroy()),
           onAutoSaveError: (project, error) => {
             toast.error(tResearch("shell.autoSaveFailed", { name: project.title, message: String(error) }));
           },
@@ -324,6 +332,7 @@ export default function App() {
             Telemetry.event("关闭应用");
           },
         });
+        if (!closed) await cancelAppUpdateOnClose();
       })
       .then((stop) => {
         if (disposed) stop();

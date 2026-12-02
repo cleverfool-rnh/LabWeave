@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+mod app_update;
 #[cfg(debug_assertions)]
 mod cli_desktop_acceptance;
 mod cmd;
@@ -150,6 +152,9 @@ pub fn run() {
             {
                 app.handle().plugin(tauri_plugin_cli::init())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.manage(app_update::AppUpdateState::default());
                 app.handle().plugin(tauri_plugin_system_info::init())?;
                 app.handle()
                     .plugin(tauri_plugin_window_state::Builder::new().build())?;
@@ -197,6 +202,14 @@ pub fn run() {
             cmd::fs::read_folder_structure,
             cmd::fs::read_folder_recursive,
             cmd::device::get_distribution,
+            #[cfg(desktop)]
+            app_update::app_update_check,
+            #[cfg(desktop)]
+            app_update::app_update_download,
+            #[cfg(desktop)]
+            app_update::app_update_finish,
+            #[cfg(desktop)]
+            app_update::app_update_discard,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

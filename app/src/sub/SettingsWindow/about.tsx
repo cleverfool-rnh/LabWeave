@@ -1,16 +1,21 @@
 import logoUrl from "@/assets/icon.png";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { checkForAppUpdate } from "@/core/research/AppUpdate";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-shell";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 const REPOSITORY_URL = "https://github.com/xw-Soleil/LabWeave";
+const RELEASES_URL = `${REPOSITORY_URL}/releases`;
 
 export default function AboutTab() {
   const [appVersion, setAppVersion] = useState("unknown");
   const [logoClickCount, setLogoClickCount] = useState(0);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const { t } = useTranslation("welcome");
+  const { t: tUpdate } = useTranslation("appUpdate");
 
   useEffect(() => {
     (async () => {
@@ -45,15 +50,26 @@ export default function AboutTab() {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">LabWeave</h1>
               <a
-                href="https://github.com/xw-Soleil/LabWeave/releases"
+                href={RELEASES_URL}
                 onClick={(event) => {
                   event.preventDefault();
-                  void open("https://github.com/xw-Soleil/LabWeave/releases");
+                  void open(RELEASES_URL);
                 }}
                 className="border-border bg-muted text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex cursor-pointer items-center rounded-full border px-3 py-1 text-lg font-medium transition-colors [corner-shape:round] focus-visible:outline-2"
               >
                 v{appVersion}
               </a>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={checkingUpdate}
+                onClick={() => {
+                  setCheckingUpdate(true);
+                  void checkForAppUpdate({ manual: true }).finally(() => setCheckingUpdate(false));
+                }}
+              >
+                {checkingUpdate ? tUpdate("checking") : tUpdate("check")}
+              </Button>
             </div>
             <p className="text-muted-foreground text-base leading-relaxed">{t("slogan")}</p>
           </div>

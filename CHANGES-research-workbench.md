@@ -16,7 +16,7 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 
 - **不再有「原版模式」**：最初新功能都挂在一个开关 `isResearchShell()` 后面，关掉时行为与上游一致；Rust 端对应 cargo feature `research-shell`。2026-11-05 去掉了这个开关和这个 feature：现在的行为是唯一行为，只在关掉开关时才用到的上游代码已删除，Rust 端原先被 feature 排除的命令（`run_command`、`mcp_stdio_*`、几条不受 fs 权限范围约束的原始文件命令）和全局快捷键、自动更新插件的代码也一并删除。本程序不再跟进上游的新版本。
 - **产品身份**：identifier 改为 `com.ai4know.researchworkbench`，产品名 Research Workbench，主窗口标题「科研工作台」，深链接协议从 `prg` 改为 `rwb`，文件扩展名仍是 `.prg`。设置、快捷键等数据目录因此和已安装的 Project Graph 分开，不会互相读取。
-- **数据只留在本机**：关闭遥测、账号、支持者名单、素材下载、多人协作、扩展加载；不再注册自动更新和系统全局快捷键插件，不再打包更新文件；`run_command`、`mcp_stdio_*` 和不受 fs 权限范围约束的原始文件命令不再暴露给前端；AI 对话不加载 MCP 和 Skills，回答里的远程图片不自动加载。
+- **数据只留在本机**：关闭遥测、账号、支持者名单、素材下载、多人协作、扩展加载；不再注册原版的自动更新（连原作者服务器）和系统全局快捷键插件（2026-12-02 起改用我们自己的应用内更新，见第 140 条）；`run_command`、`mcp_stdio_*` 和不受 fs 权限范围约束的原始文件命令不再暴露给前端；AI 对话不加载 MCP 和 Skills，回答里的远程图片不自动加载。
 - **研究文件夹**：新增 Rust 命令 `set_research_root`，把用户选的文件夹加入文件访问范围；新增左侧文件面板（按工作区 / 论文 / 图片 / 笔记分组）；只允许打开研究文件夹里的工作区（2026-11-09 起，研究文件夹外的白板可以临时打开，见下）。
 - **外壳界面**：左侧竖栏（工作区 / AI 对话 / 文件 / 设置）、精简的菜单和 macOS 原生菜单（含编辑菜单）、新快捷键 Cmd+1/2/3/N、没打开工作区时编辑区显示欢迎页（侧栏照常停靠、能拖，AI 对话收起）、启动时恢复上次的工作区和面板、命令面板白名单；设置弹窗改为「设置 / 快捷键 / 菜单 / 关于」四页，设置按用途分 10 页，原版的「个性化」拆进「外观」和「菜单」。
 - **滚轮**：鼠标和触控板分开判断（只认 `wheelDelta` 这类确定的证据），默认滚轮移动、Ctrl / Cmd + 滚轮和双指捏合缩放。触控板按像素立刻移动；鼠标滚轮按格数走固定距离、每格固定缩放倍数，分几帧平滑走完（2026-11-05），每格多远、缩放多少可以在设置里调。
@@ -1698,3 +1698,14 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 原来本机打的 Mac 安装包里，Rust 依赖库的报错位置写的是打包那台电脑上的绝对路径（`~/.cargo/registry/…` 一类，0.3.1 里有 700 来条），会露出用户名或磁盘名。
 - `app/scripts/tauri_build.js`（`pnpm build` 打包时走它）：调 `tauri build` 前加 `--remap-path-prefix`，把用户目录、仓库目录、Cargo 和 Rustup 的目录换成 `~`、`/labweave`、`/cargo`、`/rustup`。用 `CARGO_ENCODED_RUSTFLAGS` 传，并保留原有的 `RUSTFLAGS`。
 - 只影响报错信息里显示的路径，程序行为不变。GitHub 上打 Windows 包不走这个脚本，那边的路径是云端机器的，不涉及个人信息。
+
+### 140. 应用内更新（2026-12-02）
+
+- 原来程序不查新版：出了新版要大家自己去 GitHub 下载、覆盖安装。原版的自动更新连的是原作者的服务器，早先已经删掉。
+- 现在：打开程序 5 秒后查一次 GitHub 上 `xw-Soleil/LabWeave` 的发布列表（预发布版也算），有新版就弹框写明「新版 / 当前版本」和更新内容，点「立即更新」才下载。下载完先走和点关闭按钮一样的流程（自动保存、问清未保存的白板），再装好新版、重新启动。设置 →「关于」里加了「检查更新」按钮；那一页的标题改成 LabWeave，版本号链接改成我们的发布页。
+- 只装带我们签名的安装包：公钥写在 `app/src-tauri/tauri.conf.json`，私钥不进仓库；签名里还绑了版本号（`requireSignedVersion`），不能拿旧版的包冒充新版。
+- 发布页上挂了 `latest.json` 的版本才带应用内更新，0.3.1 及以前的跳过。自动查失败（没联网等）不弹窗；在「关于」页手动查时才提示。开发版不自动查。
+- Rust：新文件 `app/src-tauri/src/app_update.rs`，四个命令 `app_update_check`、`app_update_download`、`app_update_finish`、`app_update_discard`；加依赖 `tauri-plugin-updater` 2.14.1。Mac 上下载完立即替换程序包，关完窗口重启；Windows 上下载好的安装包等窗口关完再启动，装完由安装程序重新打开。
+- 前端：新文件 `app/src/core/research/AppUpdate.ts`；`App.tsx` 接入启动检查和关闭流程；`about.tsx` 加按钮；文案在 `appUpdate` 下。
+- `CLAUDE.md`：联网例外加一条；安全底线里去掉「自动更新」，改成写明应用内更新的三个条件。
+- 测试：`AppUpdate.test.ts` 7 条，`app_update.rs` 里 2 条（从发布列表里挑出最新的、带 `latest.json` 的那一版）。
