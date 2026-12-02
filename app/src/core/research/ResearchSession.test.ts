@@ -9,7 +9,11 @@ const mocks = vi.hoisted(() => ({
     maxFps: 60,
     maxFpsUnfocused: 60,
     researchFolderPath: "/research",
-    researchSession: { openWorkspaces: [] as string[], active: "", panels: { files: true, ai: false } },
+    researchSession: {
+      openWorkspaces: [] as string[],
+      active: "",
+      panels: { files: true, ai: false } as { files: boolean; ai: boolean; tasks?: boolean },
+    },
   },
   ensureRootRegistered: vi.fn(),
   exists: vi.fn(),
@@ -17,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   onNewDraft: vi.fn(),
   openFiles: vi.fn(),
   openAI: vi.fn(),
+  openTasks: vi.fn(),
   toastError: vi.fn(),
   calls: [] as string[],
   authorize: vi.fn(),
@@ -59,6 +64,7 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 vi.mock("i18next", () => ({ default: { t: (key: string) => key } }));
 vi.mock("@/sub/FileManagerWindow", () => ({ default: { open: mocks.openFiles }, pickResearchProject: mocks.browse }));
 vi.mock("@/sub/AIWindow", () => ({ default: { open: mocks.openAI, toggle: vi.fn() } }));
+vi.mock("./TaskPanel", () => ({ default: { open: mocks.openTasks, toggle: vi.fn() } }));
 vi.mock("@/core/research/ResearchFolder", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ResearchFolder")>();
   return {
@@ -147,6 +153,7 @@ describe("ResearchSession", () => {
     });
     mocks.openFiles.mockImplementation(() => mocks.calls.push("panel:files"));
     mocks.openAI.mockImplementation(() => mocks.calls.push("panel:ai"));
+    mocks.openTasks.mockImplementation(() => mocks.calls.push("panel:tasks"));
     mocks.authorize.mockImplementation(async (path) => path);
     mocks.remember.mockResolvedValue(undefined);
     mocks.recent.mockResolvedValue(undefined);
@@ -182,7 +189,7 @@ describe("ResearchSession", () => {
     expect(mocks.settings.researchSession).toEqual({
       openWorkspaces: ["notes/a.prg", "b.prg"],
       active: "b.prg",
-      panels: { files: false, ai: false },
+      panels: { files: false, ai: false, tasks: false },
     });
   });
 
@@ -229,14 +236,21 @@ describe("ResearchSession", () => {
     mocks.settings.researchSession = {
       openWorkspaces: ["a.prg", "missing.prg", "b.prg"],
       active: "a.prg",
-      panels: { files: true, ai: true },
+      panels: { files: true, ai: true, tasks: true },
     };
 
     const restored = await startResearchSession();
 
     expect(restored).toBe(true);
     expect(mocks.ensureRootRegistered).toHaveBeenCalledOnce();
-    expect(mocks.calls).toEqual(["open:/research/a.prg", "open:/research/b.prg", "panel:files", "panel:ai"]);
+    // 「任务」排在 AI 对话前面开，两个都在右侧栏时先看到的还是 AI 对话
+    expect(mocks.calls).toEqual([
+      "open:/research/a.prg",
+      "open:/research/b.prg",
+      "panel:files",
+      "panel:tasks",
+      "panel:ai",
+    ]);
     expect((store.get(activeTabAtom) as Project | undefined)?.uri.path).toBe("/research/a.prg");
     // 别的都在、只缺一个，说明它真被删了，从会话里去掉
     expect(mocks.settings.researchSession.openWorkspaces).toEqual(["a.prg", "b.prg"]);

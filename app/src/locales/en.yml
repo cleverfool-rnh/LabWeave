@@ -3145,6 +3145,7 @@ research:
       library: Library
       summary: Stage summary
       summaryNeedsWorkspace: Stage summary (open a board first)
+      tasks: Tasks
       settings: Settings
     setRootFailed: "The research folder {{path}} can't be used right now: {{message}}"
     restoreFailed: "Couldn't reopen board {{path}}: {{message}}"
@@ -3934,9 +3935,25 @@ research:
       noNode: This project has no stage summary yet. Do one first
       noBoard: This board did not exist yet when that stage's snapshot was saved (or it had another name)
   nodeRecord:
-    float: Sticky note
-    toggleFloat: "Sticky note: tasks and notes"
-    noProject: Choose a project before using the sticky note
+    noProject: Choose a project folder before adding tasks and notes
+    tasks:
+      title: Tasks
+      linkTo: "Linked to: {{label}}"
+      andMore: " and {{count}} in total"
+      linkLimit: "More than {{count}} items are selected, so only the first {{count}} are linked. To link more, put them in a section and link the section"
+      unlink: Don't link
+      nothingSelected: nothing selected
+      onlySelected: Selection
+      onlySelectedNow: "Selection: {{label}}"
+      onlySelectedHint: Show only items linked to what is selected on the canvas
+      onlyCard: "Showing only items linked to “{{label}}”. Click to clear"
+      onlyTag: "Show only items tagged #{{tag}}"
+      empty: No tasks or notes yet. Type above and press Enter to add one.
+      noMatch: No items match the filter
+      clearFilter: Clear filter
+      locate: "Locate “{{label}}” on the canvas"
+      details: Show details
+      detailsOf: "Show details of “{{text}}”"
     kind:
       task: Task
       note: Note
@@ -3951,26 +3968,20 @@ research:
       task: Type a task and press Enter; "#tag" adds a tag
       note: Type a note and press Enter; "#tag" adds a tag
     attach: Link what is open
-    attachHint: Attach what is in front of you to the note — the selected card, the open page of a paper, the note you are reading
+    attachHint: Link the new item to what is open — the selected card, the page of the paper you are reading, or the note
     noContext: Nothing here can be linked (it has to be a board, paper or note in the project), so this item has no link
-    pending: "{{count}} not completed"
     sinceNode: "Day {{days}} of this stage"
     noNode: No summary yet
-    empty: Nothing noted yet. Type a line above and press Enter.
     more: "{{count}} more"
     less: Show fewer
     untitled: (no text)
     markDone: "Mark “{{text}}” as completed"
     markPending: "Mark “{{text}}” as not completed"
     openFile: Open the record file
-    minimize: Collapse
-    expand: Expand
-    close: Close the sticky note
     reloaded: The record was changed elsewhere and has been read again. Please click once more
     failed: "Could not note that: {{error}}"
     sealFailed: "The snapshot is saved, but the hand-written record was not sealed into it: {{error}}. Fix that and save the snapshot again to fill it in."
     showAll: "Show all: read, edit, add pictures, and look at earlier stages"
-    inspect: "Show “{{text}}” in the record panel"
     imageCount: "{{count}} pictures"
     panel:
       title: Progress record
@@ -3982,7 +3993,7 @@ research:
       missing: "The file for “{{name}}” can't be found."
       refresh: Refresh
       loading: Reading the record
-      emptyCurrent: Nothing noted in this stage yet. Add an item below, or jot things down with the sticky note.
+      emptyCurrent: Nothing noted in this stage yet. Add an item below, or use the Tasks tab in the right sidebar.
       emptyGroup:
         open: No tasks to complete
         finished: No completed tasks
@@ -4021,7 +4032,7 @@ research:
       saveChanges: Save changes
       otherLinks: Other links in the file
       openFile: Open the file
-      showFloat: Show the sticky note
+      showTasks: Open the Tasks tab
     errors:
       conflict: The record file was changed elsewhere
       documentBusy: The record file is open with unsaved changes. Save it first

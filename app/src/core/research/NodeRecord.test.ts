@@ -2,18 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 import {
   appendRecordItem,
   appendRecordMarkdown,
+  cardLabel,
   CURRENT_RECORD,
   displayRecordItem,
   displayRecordLink,
   ensureNodeRecord,
   groupItems,
   hasOwnTitle,
+  linkedCards,
   listSealedRecords,
   loadNodeRecord,
+  matchesRecordFilter,
   parseNodeRecord,
   recordPath,
   recordTemplate,
   resolveRecordLinkPath,
+  sameBoard,
   saveRecordMarkdown,
   sealMarkdown,
   sealNodeRecord,
@@ -378,6 +382,57 @@ describe("a record as Markdown", () => {
     for (const outside of ["../../别的项目/x.md", "/etc/passwd", "C:\\x.md", "https://example.com/x.md", ""]) {
       expect(resolveRecordLinkPath(from, outside)).toBeUndefined();
     }
+  });
+
+  it("tells which cards an item is linked to, and filters the list by tag and by card", () => {
+    const record = parseNodeRecord({
+      name: CURRENT_RECORD,
+      path: recordPath(CURRENT_RECORD),
+      revision: "",
+      markdown: [
+        "# 进展记录 · 进行中",
+        "",
+        "## 任务",
+        "",
+        "- [ ] 重跑两组对比 #实验 [纹理分支](../白板.prg#node=c1) [基线](../白板.prg#node=c2)",
+        "- [ ] 画示意图 #写作 [另一块的卡片](<../子目录/别的 白板.prg#node=c1>)",
+        "- [x] 读完综述 #写作 [综述第 3 页](../论文/综述.pdf#page=3) [整块白板](../白板.prg)",
+        "",
+        "## 备注",
+        "",
+        "- 组会意见：先不扩数据集 [纹理分支](../白板.prg#node=c1)",
+        "",
+      ].join("\n"),
+    });
+    const [compare, sketch, survey, advice] = record.items;
+    // 一条可以关联几张卡片；只指到白板或论文、没指到卡片的不算
+    expect(linkedCards(record, compare)).toEqual([
+      { board: "白板.prg", card: "c1" },
+      { board: "白板.prg", card: "c2" },
+    ]);
+    expect(linkedCards(record, sketch)).toEqual([{ board: "子目录/别的 白板.prg", card: "c1" }]);
+    expect(linkedCards(record, survey)).toEqual([]);
+
+    const kept = (filter: Parameters<typeof matchesRecordFilter>[2]) =>
+      record.items.filter((item) => matchesRecordFilter(record, item, filter));
+    expect(kept({})).toHaveLength(4);
+    expect(kept({ tag: "写作" })).toEqual([sketch, survey]);
+    // 编号一样、白板不一样的不算；任务和备注都留
+    expect(kept({ scope: { board: "白板.prg", cards: ["c1"] } })).toEqual([compare, advice]);
+    expect(kept({ scope: { board: "白板.prg", cards: ["c2", "c9"] } })).toEqual([compare]);
+    expect(kept({ tag: "实验", scope: { board: "白板.prg", cards: ["c1"] } })).toEqual([compare]);
+    expect(kept({ tag: "写作", scope: { board: "白板.prg", cards: ["c1"] } })).toEqual([]);
+    // Windows 上白板路径的斜杠和大小写可能和记录里写的不一样
+    expect(kept({ scope: { board: "子目录\\别的 白板.PRG", cards: ["c1"] } })).toEqual([sketch]);
+    expect(sameBoard("a/B.prg", "A\\b.prg")).toBe(true);
+    expect(sameBoard("a/b.prg", "a/c.prg")).toBe(false);
+  });
+
+  it("names a card by its first line, cut short when it is long", () => {
+    expect(cardLabel({ text: "  纹理分支 F1 +4.2%\n第二行" })).toBe("纹理分支 F1 +4.2%");
+    expect(cardLabel({ text: "长".repeat(40) })).toBe(`${"长".repeat(30)}…`);
+    expect(cardLabel({ uuid: "图片没有字" })).toBe("");
+    expect(cardLabel(undefined)).toBe("");
   });
 });
 

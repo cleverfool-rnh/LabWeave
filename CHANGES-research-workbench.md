@@ -1736,3 +1736,22 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 封存的记录是只读的，未完成的任务原来和备注一样前面是个圆点，分不出来。`NodeRecordPanel.tsx`：只读时未完成的任务前面改成一个空框，已完成的照旧是对勾。
 - 历史阶段条上的「和「某某」比」改成「与「某某」对比」，和状态条上「本阶段变更」的说明一个说法。`zh_CN.yml` 的 `research.lookback.since`，`zh_TW.yml` 重新生成。
 - 测试：`NodeRecord.test.ts` 加 `splitByTags` 一条。
+
+### 145. 便签浮窗换成右侧栏的「任务」页签（2026-12-02）
+
+分支 `canvas-tasks`。原来记任务和备注用一个浮在窗口上的便签，会挡住画布，位置还要自己拖。现在放进右侧栏，和 AI 对话并排成两个页签；左边竖栏原来的便签按钮改成「任务」，点一下打开或收起这个页签。
+
+- `app/src/core/research/TaskPanel.tsx`（新）：页签本身。顶上是「任务」和「本阶段第 N 天」，右边两个按钮（查看全部、打开记录文件）；下面是「任务 / 备注」的切换和输入框；再下面是筛选和三组清单（任务、已完成、备注，后两组默认显示最近 5 条）。
+  - 关联：画布上选中了卡片或分组框时，输入框下面显示「关联到：某某」，回车记下的这一条就带上指到它们的链接（最多 8 张，多了提示放进分组框）；点旁边的叉这一条就不关联。没选中时是一个「关联当前内容」的开关，打开后关联眼前的白板、论文那一页或笔记（原来便签上的链接按钮）。
+  - 筛选：按标签（点 `#标签`）；按「所选内容」（只显示关联到画布上选中的卡片的，跟着选中变）。筛选条件和没写完的字放在页签外面，切到 AI 对话再切回来还在。
+  - 点一条：关联了卡片的，画布转到那张卡片；没关联的，打开记录面板看详细内容。每条右边悬停时有一个「查看详细内容」的按钮。
+  - 对外给 `openTaskPanel`（打开页签、光标放进输入框；可以指定下一条关联到哪张卡片、清单只显示哪张卡片的，下一条改动用）。
+- `app/src/core/research/NodeRecordFloat.tsx`：删掉。几样别处也用的小东西（文案函数、错误代码换成文字、项目名）挪到新的 `NodeRecordText.ts`，`NodeRecordPanel.tsx`、`StageReviewTray.tsx` 改从那里取。
+- `app/src/core/research/NodeRecord.ts`：新加 `linkedCards`（一条关联到了哪些卡片）、`sameBoard`、`matchesRecordFilter`（清单筛选）、`cardLabel`、`linkToTarget`（给指定的卡片做链接）；`currentContextLink` 改成用后两个，行为不变。
+- `app/src/core/research/ResearchSession.ts`、`ResearchShell.ts`：面板从「文件、AI 对话」两个变成三个，加 `tasks`；加事件 `toggleTasks`；开关规则和 AI 对话一样（在侧栏里时只固定或收起，不关掉）。启动时恢复上次开着的面板，「任务」排在 AI 对话前面开。
+- `app/src/core/service/Settings.tsx`：`researchSession.panels` 加 `tasks`（默认不开）。`app/src/core/subWindowOpenModes.ts`：加 `TaskPanel`，默认停在右侧栏。
+- `app/src/components/activity-rail.tsx`：便签按钮换成「任务」按钮。`app/src/App.tsx`：去掉浮窗的挂载。
+- `NodeRecordPanel.tsx`：底下的「显示便签」改成「打开「任务」页签」。
+- `app/src/locales/zh_CN.yml`、`en.yml`：加 `research.shell.rail.tasks`、`research.nodeRecord.tasks` 一组、`panel.showTasks`；删掉只有便签用的 `float`、`toggleFloat`、`pending`、`empty`、`minimize`、`expand`、`close`、`inspect`、`panel.showFloat`；`noProject`、`attachHint`、`noContext`、`panel.emptyCurrent` 改成书面说法、不再提便签。`zh_TW.yml` 重新生成。
+- 以前便签记在浏览器存储里的位置（`labweave-record-float:` 开头的条目）不再读，留着不碍事。
+- 测试：`NodeRecord.test.ts` 加两条（一条关联了哪些卡片、按标签和卡片筛选、路径大小写和斜杠；卡片的叫法）；`ResearchSession.test.ts`、`AppShutdown.test.ts` 跟着加 `tasks`。

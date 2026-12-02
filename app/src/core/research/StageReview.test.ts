@@ -384,7 +384,7 @@ describe("reviewing a board", () => {
     expect(node.dropped).toEqual([records[0].id]);
     expect(node.picked.slice(0, 2)).toEqual([records[1].id, records[2].id]);
 
-    // 整理着的时候便签里又记了一条：那一组跟着变；没在整理时什么都不做
+    // 整理着的时候「任务」页签里又记了一条：那一组跟着变；没在整理时什么都不做
     await refreshReviewRecords();
     await enterStageReview(fakeBoard(now) as never);
     mocks.disk.set(`${root}/进展记录/进行中.md`, sinceThen.replace("## 任务\n", "## 任务\n\n- [ ] 刚记的一条\n"));

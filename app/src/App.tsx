@@ -8,7 +8,6 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Project, ResearchSaveRefusedError } from "@/core/Project";
 import { startActivityLog, trackActivityBoards } from "@/core/research/ActivityLog";
 import { confirmSaveBeforeClose, requestCloseResearchApp } from "@/core/research/AppShutdown";
-import { NodeRecordFloat } from "@/core/research/NodeRecordFloat";
 import { startSnapshotSchedule } from "@/core/research/Snapshot";
 import { persistResearchSession, registerResearchSession } from "@/core/research/ResearchSession";
 import { isResourceTab, Tab } from "@/core/Tab";
@@ -427,8 +426,6 @@ export default function App() {
         <FloatingCorners />
         {/* 不在缩放层里，竖栏自己按 --pg-ui-scale 缩放 */}
         <ActivityRail isClassroomMode={isClassroomMode} />
-        {/* 便签：浮在最上面，能拖到窗口里任何地方 */}
-        <NodeRecordFloat />
 
         {/* Zoomed UI layer - 缩放所有 DOM UI 元素，不缩放 Canvas 画布 */}
         <div
