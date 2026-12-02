@@ -1773,3 +1773,9 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `TaskPanel.tsx`：清单每一条加上鼠标移入移出时通知画布；页签切走时把画布还原。
 - `app/src/locales/zh_CN.yml`、`en.yml`：`research.nodeRecord.tasks` 下加 `add`、`ringOpen`、`ringDone`。`zh_TW.yml` 重新生成。
 - 测试：新加 `TaskRing.test.ts`（计数的几种情况、旧四节文件、环的位置和大小、点不点得中、三种环的画法、提示文字、点环、不该画的几种情况、记录变了跟着变、悬停变淡）。
+
+### 147. 「任务」页签标题改显示课题名（2026-12-02）
+
+分支 `canvas-tasks`。在开发版里截图核对 145、146 两条时看出来的：「任务」和「AI 对话」两个页签并排时，页签条、页签里的标题、下面的「任务 / 备注」切换按钮上，「任务」两个字连着出现三次。
+
+- `app/src/core/research/TaskPanel.tsx`：页签里标题那一行原来写「任务」，现在写课题文件夹的名字（鼠标停上去是完整路径），后面照旧跟「本阶段第 N 天」；名字太长时截断，不挤掉右边两个按钮。页签条上的名字不变。

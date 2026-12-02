@@ -46,7 +46,7 @@ import {
   type RecordKind,
   type RecordLink,
 } from "./NodeRecord";
-import { recordErrorText, useRecordText, type Translate } from "./NodeRecordText";
+import { projectName, recordErrorText, useRecordText, type Translate } from "./NodeRecordText";
 import { isNode } from "./ProjectRecord";
 import { ResearchFolder } from "./ResearchFolder";
 import { isTabVisibleInWorkspace, markResearchPanelTab } from "./ResearchSession";
@@ -356,10 +356,12 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
       onKeyUp={(event) => event.stopPropagation()}
     >
       <div className="flex shrink-0 items-center gap-2 px-3 pt-2.5">
-        <h2 className="shrink-0 text-sm font-medium">{t("tasks.title")}</h2>
-        <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={root}>
-          {since}
-        </span>
+        {/* 写课题名，不写「任务」：页签条和下面的切换按钮上已经有这两个字了 */}
+        <h2 className="min-w-0 truncate text-sm font-medium" title={root}>
+          {projectName(root)}
+        </h2>
+        <span className="text-muted-foreground shrink-0 text-xs">{since}</span>
+        <span className="flex-1" />
         <Button
           variant="ghost"
           size="icon"
