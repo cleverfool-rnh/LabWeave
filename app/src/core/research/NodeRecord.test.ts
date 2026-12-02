@@ -18,6 +18,7 @@ import {
   sealMarkdown,
   sealNodeRecord,
   setRecordItemDone,
+  splitByTags,
   summarizeRecordItem,
   toggleRecordMarkdown,
   updateRecordItem,
@@ -127,6 +128,17 @@ describe("a record as Markdown", () => {
       tags("- [ ] [卡片 #名字](<../白板 #甲.prg#node=c1>) [[笔记 #乙|别名 #丙]] ![图 #丁](<../图 #戊.png>) `x #代码`"),
     ).toEqual([]);
     expect(tags("- [ ] **带标题 #x** — 内容 #y")).toEqual(["x", "y"]);
+  });
+
+  it("cuts a sentence at its tags so they can be shown lighter, leaving any other # alone", () => {
+    expect(splitByTags("重跑对比 #实验 第 #3 组 #组会", ["实验", "组会"])).toEqual([
+      { text: "重跑对比 ", tag: false },
+      { text: "#实验", tag: true },
+      { text: " 第 #3 组 ", tag: false },
+      { text: "#组会", tag: true },
+    ]);
+    expect(splitByTags("没有标签的一句 #别的", [])).toEqual([{ text: "没有标签的一句 #别的", tag: false }]);
+    expect(splitByTags("", ["实验"])).toEqual([{ text: "", tag: false }]);
   });
 
   it("reads the four sections of an older file as tasks and notes, and leaves the rest alone", () => {
