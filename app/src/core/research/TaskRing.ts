@@ -17,7 +17,8 @@ import { recordErrorText } from "./NodeRecordText";
 import { ResearchFolder } from "./ResearchFolder";
 
 /*
- * 画布上的进度环：关联了任务的卡片或分组框，右上角画一个小环，看得出这上面挂着几项任务、做完了多少。
+ * 画布上的进度环：关联了任务的卡片或分组框，右上角外面悬一粒小徽标（小环加「完成几项 / 共几项」），
+ * 看得出这上面挂着几项任务、做完了多少。
  * 数的是「进展记录/进行中.md」里的任务（备注不算）；阶段总结把做完的封存以后，环自然就清了。
  * 另管一件事：鼠标停在「任务」页签的一条上时，把和它无关的卡片压暗。
  */
@@ -48,30 +49,76 @@ export function countTasks(record: Pick<NodeRecord, "path" | "items">, board: st
   return counts;
 }
 
-const RADIUS = 9;
-/** 圆心在卡片上边线上，离右上角往左这么远：让开角上的详细信息按钮和「本阶段变更」的橙点 */
-const OFFSET = 26;
-const MIN_RADIUS_PX = 6;
+/** 徽标上写的数：完成几项 / 一共几项 */
+export const taskLabel = (count: TaskCount) => `${count.done}/${count.total}`;
 
-/** 环的圆心和半径（画布坐标）。缩得很小时半径不再跟着缩，位置跟着往左让，不压到角上的橙点 */
-export function ringGeometry(
-  rect: { left: number; right: number; top: number },
-  scale: number,
-): { x: number; y: number; radius: number } {
-  const radius = Math.max(RADIUS, MIN_RADIUS_PX / scale);
-  const dot = Math.max(6, 3.5 / scale);
-  const offset = Math.max(OFFSET, radius + dot + 3 / scale);
-  return { x: Math.max(rect.left + radius, rect.right - offset), y: rect.top, radius };
+// 下面几个是屏幕像素（缩放 100% 时）。徽标跟着画布缩放，但只在 85%～125% 之间跟：再大再小字就不合适了
+const HEIGHT = 20;
+const PADDING = 7;
+const RING = 5;
+const SPACE = 5;
+const FONT = 12;
+/** 徽标底边离卡片上边线 */
+const GAP = 4;
+/** 画布坐标：徽标右端离卡片右上角往左这么远，让开角上的详细信息按钮和「本阶段变更」的橙点 */
+const INSET = 12;
+/** 缩到这个比例以下数字看不清，只留一个小圆环 */
+const COMPACT_BELOW = 0.4;
+const COMPACT_SIZE = 12;
+
+export interface TaskBadge {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** 只有圆环、没有数字 */
+  compact: boolean;
+  /** 里面的环、字、留白相对 100% 时放大了多少 */
+  zoom: number;
 }
 
-export function isInRing(
+/**
+ * 徽标占的那一块（画布坐标）：悬在卡片上边线上面、靠右，整块在卡片外面，不压边线也不盖内容。
+ * 卡片什么颜色它都画在画布的底色上，所以样子不受卡片颜色影响。
+ */
+export function badgeGeometry(
   rect: { left: number; right: number; top: number },
   scale: number,
+  label: string,
+): TaskBadge {
+  const compact = scale < COMPACT_BELOW;
+  const zoom = Math.min(1.25, Math.max(0.85, scale));
+  const height = (compact ? COMPACT_SIZE : HEIGHT * zoom) / scale;
+  const width =
+    (compact ? COMPACT_SIZE : (PADDING * 2 + RING * 2 + SPACE) * zoom + getTextSize(label, FONT * zoom).x) / scale;
+  const dot = Math.max(6, 3.5 / scale);
+  const right = rect.right - Math.max(INSET, dot + 3 / scale);
+  // 卡片比徽标还窄时，从卡片左边起
+  return {
+    left: Math.max(rect.left, right - width),
+    top: rect.top - GAP / scale - height,
+    width,
+    height,
+    compact,
+    zoom,
+  };
+}
+
+export function isInBadge(
+  rect: { left: number; right: number; top: number },
+  scale: number,
+  label: string,
   point: { x: number; y: number },
 ): boolean {
-  const ring = ringGeometry(rect, scale);
-  // 环很小，周围多给 3 像素好点中
-  return Math.hypot(point.x - ring.x, point.y - ring.y) <= ring.radius + 3 / scale;
+  const badge = badgeGeometry(rect, scale, label);
+  // 徽标不大，周围多给 3 像素好点中
+  const slack = 3 / scale;
+  return (
+    point.x >= badge.left - slack &&
+    point.x <= badge.left + badge.width + slack &&
+    point.y >= badge.top - slack &&
+    point.y <= badge.top + badge.height + slack
+  );
 }
 
 let current: { root: string; record: NodeRecord | null } | undefined;
@@ -164,7 +211,7 @@ export function findTaskRing(project: Project, location: Vector): Ringed | null 
   const scale = project.camera.currentScale;
   for (const [id, count] of counts) {
     const ring = ringed(project, id, count);
-    if (ring && isInRing(ring.rect, scale, location)) return ring;
+    if (ring && isInBadge(ring.rect, scale, taskLabel(count), location)) return ring;
   }
   return null;
 }
@@ -238,50 +285,68 @@ export function renderTaskRings(project: Project, view: Rectangle) {
   const counts = countsOf(project);
   if (!counts) return;
   const mouse = project.renderer.transformView2World(MouseLocation.vector());
-  let hinted: { ring: Ringed; center: Vector; radius: number } | undefined;
+  let hinted: { ring: Ringed; pill: Rectangle } | undefined;
   for (const [id, count] of counts) {
     const ring = ringed(project, id, count);
     if (!ring) continue;
-    const geometry = ringGeometry(ring.rect, scale);
-    const box = new Rectangle(
-      new Vector(geometry.x - geometry.radius, geometry.y - geometry.radius),
-      Vector.same(geometry.radius * 2),
-    );
+    const label = taskLabel(count);
+    const badge = badgeGeometry(ring.rect, scale, label);
+    const box = new Rectangle(new Vector(badge.left, badge.top), new Vector(badge.width, badge.height));
     if (!view.isCollideWith(box)) continue;
-    const center = project.renderer.transformWorld2View(new Vector(geometry.x, geometry.y));
-    const radius = geometry.radius * scale;
-    const width = Math.max(2, radius * 0.3);
-    const complete = count.done === count.total;
-    const color = complete ? DONE : PROGRESS;
-    // 先垫一块底色：环压在卡片的边线上，不垫看不清
-    project.shapeRenderer.renderCircle(center, radius + 1.5, style.Background, Color.Transparent, 0);
-    project.shapeRenderer.renderArc(
-      center,
-      radius - width / 2,
-      0,
-      Math.PI * 2,
-      style.StageObjectBorder.toNewAlpha(0.3),
-      width,
+    const pill = toView(box);
+    const middle = pill.location.y + pill.size.y / 2;
+    project.shapeRenderer.renderRect(
+      pill,
+      style.Background,
+      style.StageObjectBorder.toNewAlpha(0.25),
+      1,
+      pill.size.y / 2,
     );
-    if (count.done > 0) {
-      // 从正上方起，顺时针走
-      const start = -Math.PI / 2;
+    const radius = badge.compact ? pill.size.y / 2 - 2.5 : RING * badge.zoom;
+    const center = new Vector(
+      badge.compact ? pill.location.x + pill.size.x / 2 : pill.location.x + PADDING * badge.zoom + radius,
+      middle,
+    );
+    if (count.done === count.total) {
+      // 全部完成：实心的绿点加对勾
+      project.shapeRenderer.renderCircle(center, radius, DONE, Color.Transparent, 0);
+      const at = (x: number, y: number) => center.add(new Vector(x * radius, y * radius));
+      const stroke = Math.max(1.2, radius * 0.26);
+      project.curveRenderer.renderSolidLine(at(-0.45, 0.02), at(-0.12, 0.34), style.Background, stroke);
+      project.curveRenderer.renderSolidLine(at(-0.12, 0.34), at(0.46, -0.3), style.Background, stroke);
+    } else {
+      const width = Math.max(1.5, radius * 0.36);
       project.shapeRenderer.renderArc(
         center,
         radius - width / 2,
-        start,
-        start + (Math.PI * 2 * count.done) / count.total,
-        color,
+        0,
+        Math.PI * 2,
+        style.StageObjectBorder.toNewAlpha(0.3),
         width,
       );
+      if (count.done > 0) {
+        // 从正上方起，顺时针走
+        const start = -Math.PI / 2;
+        project.shapeRenderer.renderArc(
+          center,
+          radius - width / 2,
+          start,
+          start + (Math.PI * 2 * count.done) / count.total,
+          PROGRESS,
+          width,
+        );
+      }
     }
-    if (complete) {
-      const at = (x: number, y: number) => center.add(new Vector(x * radius, y * radius));
-      const stroke = Math.max(1.5, radius * 0.2);
-      project.curveRenderer.renderSolidLine(at(-0.36, 0.02), at(-0.1, 0.28), color, stroke);
-      project.curveRenderer.renderSolidLine(at(-0.1, 0.28), at(0.38, -0.24), color, stroke);
+    if (!badge.compact) {
+      const fontSize = FONT * badge.zoom;
+      project.textRenderer.renderText(
+        label,
+        new Vector(center.x + radius + SPACE * badge.zoom, middle - getTextSize(label, fontSize).y / 2),
+        fontSize,
+        style.StageObjectBorder.toNewAlpha(0.72),
+      );
     }
-    if (isInRing(ring.rect, scale, mouse)) hinted = { ring, center, radius };
+    if (isInBadge(ring.rect, scale, label, mouse)) hinted = { ring, pill };
   }
 
   if (hinted) {
@@ -293,8 +358,10 @@ export function renderTaskRings(project: Project, view: Rectangle) {
     });
     const size = getTextSize(text, HINT_FONT_SIZE);
     const padding = new Vector(8, 4);
-    const corner = hinted.center.subtract(
-      new Vector(size.x / 2 + padding.x, hinted.radius + 8 + size.y + padding.y * 2),
+    const { pill } = hinted;
+    const corner = new Vector(
+      pill.location.x + pill.size.x / 2 - size.x / 2 - padding.x,
+      pill.location.y - 6 - size.y - padding.y * 2,
     );
     project.shapeRenderer.renderRect(
       new Rectangle(corner, size.add(padding.multiply(2))),
