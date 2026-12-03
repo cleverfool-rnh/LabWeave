@@ -53,11 +53,11 @@ vi.mock("./NodeRecord", async (original) => {
 
 import { CURRENT_RECORD, NODE_RECORD_CHANGED_EVENT, parseNodeRecord, recordPath } from "./NodeRecord";
 import {
+  badgeGeometry,
   countTasks,
   findTaskRing,
-  isInRing,
+  isInBadge,
   renderTaskRings,
-  ringGeometry,
   setTaskHover,
   showTasksOfRing,
 } from "./TaskRing";
@@ -144,36 +144,56 @@ describe("counting the tasks linked to each card", () => {
   });
 });
 
-describe("where the ring sits", () => {
+describe("where the badge sits", () => {
   const card = { left: 100, right: 300, top: 50 };
 
-  it("sits on the top edge, left of the corner, clear of the details button and the change dot", () => {
-    const ring = ringGeometry(card, 1);
-    expect(ring).toEqual({ x: 274, y: 50, radius: 9 });
+  it("hangs above the top edge near the right corner, wholly outside the card", () => {
+    // 假的量字函数：一个字 6 宽。「1/2」18 宽，加两边留白、环、间隔共 47
+    const badge = badgeGeometry(card, 1, "1/2");
+    expect(badge).toEqual({ left: 241, top: 26, width: 47, height: 20, compact: false, zoom: 1 });
+    expect(badge.top + badge.height).toBeLessThan(card.top);
     // 详细信息按钮从右上角往左 10 开始，橙点半径 6
-    expect(ring.x + ring.radius).toBeLessThan(card.right - 10);
+    expect(badge.left + badge.width).toBeLessThan(card.right - 10);
   });
 
-  it("keeps a readable size when zoomed far out, and moves left so it does not cover the change dot", () => {
+  it("grows with the number it shows", () => {
+    expect(badgeGeometry(card, 1, "10/12").width).toBe(47 + 12);
+    expect(badgeGeometry(card, 1, "10/12").left).toBe(241 - 12);
+  });
+
+  it("follows the zoom only within a readable range", () => {
+    const near = badgeGeometry(card, 3, "1/2");
+    expect(near.zoom).toBe(1.25);
+    expect(near.height * 3).toBeCloseTo(25);
+    const far = badgeGeometry(card, 0.5, "1/2");
+    expect(far.zoom).toBe(0.85);
+    expect(far.height * 0.5).toBeCloseTo(17);
+  });
+
+  it("shrinks to a bare ring when zoomed far out, and moves left so it does not cover the change dot", () => {
     const scale = 0.1;
-    const ring = ringGeometry(card, scale);
-    expect(ring.radius * scale).toBeCloseTo(6);
+    const badge = badgeGeometry(card, scale, "1/2");
+    expect(badge.compact).toBe(true);
+    expect(badge.width * scale).toBeCloseTo(12);
+    expect(badge.height * scale).toBeCloseTo(12);
     const dotRadius = 3.5 / scale;
-    expect(card.right - ring.x).toBeGreaterThanOrEqual(ring.radius + dotRadius);
+    expect(card.right - (badge.left + badge.width)).toBeGreaterThanOrEqual(dotRadius);
   });
 
-  it("stays on a card that is narrower than the usual offset", () => {
-    const ring = ringGeometry({ left: 0, right: 20, top: 0 }, 1);
-    expect(ring.x).toBe(9);
+  it("starts at the left edge of a card narrower than itself", () => {
+    expect(badgeGeometry({ left: 0, right: 20, top: 0 }, 1, "0/1").left).toBe(0);
   });
 
-  it("is hit a little outside its edge, and not from the middle of the card", () => {
-    expect(isInRing(card, 1, { x: 274, y: 50 })).toBe(true);
-    expect(isInRing(card, 1, { x: 274 + 11, y: 50 })).toBe(true);
-    expect(isInRing(card, 1, { x: 274 + 13, y: 50 })).toBe(false);
-    expect(isInRing(card, 1, { x: 200, y: 80 })).toBe(false);
-    // 缩小以后环在画布坐标里更大，照样点得中
-    expect(isInRing(card, 0.1, { x: ringGeometry(card, 0.1).x + 50, y: 50 })).toBe(true);
+  it("is hit a little outside its edge, and never from the card itself", () => {
+    expect(isInBadge(card, 1, "1/2", { x: 260, y: 36 })).toBe(true);
+    expect(isInBadge(card, 1, "1/2", { x: 290, y: 36 })).toBe(true);
+    expect(isInBadge(card, 1, "1/2", { x: 293, y: 36 })).toBe(false);
+    // 卡片的上边线和卡片里面都不算，不然点卡片会点到它
+    expect(isInBadge(card, 1, "1/2", { x: 260, y: 50 })).toBe(false);
+    expect(isInBadge(card, 1, "1/2", { x: 200, y: 80 })).toBe(false);
+    // 缩小以后它在画布坐标里更大，照样点得中
+    const far = badgeGeometry(card, 0.1, "1/2");
+    expect(isInBadge(card, 0.1, "1/2", { x: far.left + 60, y: far.top + 60 })).toBe(true);
   });
 });
 
@@ -236,7 +256,7 @@ describe("the rings on the canvas", () => {
     setTaskHover(null);
   });
 
-  it("draws an empty ring, a part ring and a full ring with a tick, and nothing on cards without tasks", async () => {
+  it("draws a badge with an empty ring, a part ring or a green tick, and nothing on cards without tasks", async () => {
     const board = fakeBoard([card("none", 0, 0), card("part", 0, 100), card("full", 0, 200), card("plain", 0, 300)]);
     await useRecord(
       [
@@ -251,24 +271,40 @@ describe("the rings on the canvas", () => {
     );
     renderTaskRings(board as never, everything);
 
-    // 三张有任务的卡片各垫一块底色；没任务的那张什么都不画
-    const bases = board.shapeRenderer.renderCircle.mock.calls;
-    expect(bases.map(([center]) => center)).toEqual([
-      expect.objectContaining({ x: 174, y: 0 }),
-      expect.objectContaining({ x: 174, y: 100 }),
-      expect.objectContaining({ x: 174, y: 200 }),
+    // 三张有任务的卡片上方各一粒徽标，垫的是画布底色；没任务的那张什么都不画
+    const pills = board.shapeRenderer.renderRect.mock.calls;
+    expect(pills.map(([rect]) => [rect.location.x, rect.location.y, rect.size.x, rect.size.y])).toEqual([
+      [141, -24, 47, 20],
+      [141, 76, 47, 20],
+      [141, 176, 47, 20],
     ]);
+    expect(pills[0][1]).toMatchObject({ name: "bg" });
+    expect(pills[0][2]).toBe("border@0.25");
+    // 圆角取高度的一半
+    expect(pills[0][4]).toBe(10);
+    // 写着完成几项 / 共几项
+    expect(board.textRenderer.renderText.mock.calls.map(([text]) => text)).toEqual(["0/1", "1/2", "1/1"]);
+
     const arcs = board.shapeRenderer.renderArc.mock.calls;
-    // 每个环一圈底；做了一部分的、全做完的再各画一段
-    expect(arcs).toHaveLength(5);
+    // 没做完的两张各一圈底；做了一部分的再画一段
+    expect(arcs).toHaveLength(3);
     const progress = arcs.filter(([, , start]) => start === -Math.PI / 2);
-    expect(progress).toHaveLength(2);
+    expect(progress).toHaveLength(1);
     // 做了一半：从正上方走半圈
     expect(progress[0][3] - progress[0][2]).toBeCloseTo(Math.PI);
-    expect(progress[1][3] - progress[1][2]).toBeCloseTo(Math.PI * 2);
-    // 全做完的换一种颜色，另加一个对勾（两段线）
-    expect(progress[0][4]).not.toEqual(progress[1][4]);
+    // 全做完的是一个实心点加对勾（两段线）
+    expect(board.shapeRenderer.renderCircle).toHaveBeenCalledTimes(1);
+    expect(board.shapeRenderer.renderCircle.mock.calls[0][0]).toMatchObject({ x: 153, y: 186 });
     expect(board.curveRenderer.renderSolidLine).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the number out when zoomed far out", async () => {
+    const board = fakeBoard([card("part", 0, 100)]);
+    await useRecord(["## 任务", "", "- [ ] 一项 [乙](../白板.prg#node=part)"], board);
+    board.camera.currentScale = 0.2;
+    renderTaskRings(board as never, everything);
+    expect(board.shapeRenderer.renderRect).toHaveBeenCalledTimes(1);
+    expect(board.shapeRenderer.renderArc).toHaveBeenCalledTimes(1);
     expect(board.textRenderer.renderText).not.toHaveBeenCalled();
   });
 
@@ -285,14 +321,23 @@ describe("the rings on the canvas", () => {
       ],
       board,
     );
-    mocks.mouse = { x: 174, y: 100 };
+    const written = () => board.textRenderer.renderText.mock.calls.map(([text]) => text);
     renderTaskRings(board as never, everything);
-    expect(board.textRenderer.renderText.mock.calls[0][0]).toBe("nodeRecord.tasks.ringOpen:2/3");
+    // 鼠标不在上面：只有两粒徽标上的数
+    expect(written()).toEqual(["1/3", "1/1"]);
 
     board.textRenderer.renderText.mockClear();
-    mocks.mouse = { x: 174, y: 200 };
+    mocks.mouse = { x: 160, y: 86 };
     renderTaskRings(board as never, everything);
-    expect(board.textRenderer.renderText.mock.calls[0][0]).toBe("nodeRecord.tasks.ringDone:0/1");
+    expect(written()).toEqual(["1/3", "1/1", "nodeRecord.tasks.ringOpen:2/3"]);
+    // 提示在徽标上方，不盖住它
+    const hint = board.shapeRenderer.renderRect.mock.calls.at(-1)![0];
+    expect(hint.location.y + hint.size.y).toBeLessThan(76);
+
+    board.textRenderer.renderText.mockClear();
+    mocks.mouse = { x: 160, y: 186 };
+    renderTaskRings(board as never, everything);
+    expect(written()).toEqual(["1/3", "1/1", "nodeRecord.tasks.ringDone:0/1"]);
   });
 
   it("finds the ring under a point, and opens the list filtered to that card when it is clicked", async () => {
@@ -302,9 +347,9 @@ describe("the rings on the canvas", () => {
       board,
     );
     expect(findTaskRing(board as never, new Vector(100, 130))).toBeNull();
-    // 收进分组框里看不见的卡片，环不画也点不中
-    expect(findTaskRing(board as never, new Vector(174, 300))).toBeNull();
-    const ring = findTaskRing(board as never, new Vector(174, 100));
+    // 收进分组框里看不见的卡片，徽标不画也点不中
+    expect(findTaskRing(board as never, new Vector(160, 286))).toBeNull();
+    const ring = findTaskRing(board as never, new Vector(160, 86));
     expect(ring).toMatchObject({ id: "part", label: "卡片 part", count: { total: 1, done: 0 } });
 
     showTasksOfRing(board as never, ring!);
@@ -336,12 +381,13 @@ describe("the rings on the canvas", () => {
   it("follows the record: the ring goes once the task is sealed away", async () => {
     const board = fakeBoard([card("part", 0, 100)]);
     await useRecord(["## 任务", "", "- [x] 做完了 [乙](../白板.prg#node=part)"], board);
-    expect(findTaskRing(board as never, new Vector(174, 100))).not.toBeNull();
+    expect(findTaskRing(board as never, new Vector(160, 86))).not.toBeNull();
     // 阶段总结以后，做完的封存走了，「进行中」里不再有它
     await useRecord(["## 任务", ""], board);
-    expect(findTaskRing(board as never, new Vector(174, 100))).toBeNull();
+    expect(findTaskRing(board as never, new Vector(160, 86))).toBeNull();
     renderTaskRings(board as never, everything);
-    expect(board.shapeRenderer.renderArc).not.toHaveBeenCalled();
+    expect(board.shapeRenderer.renderRect).not.toHaveBeenCalled();
+    expect(board.shapeRenderer.renderCircle).not.toHaveBeenCalled();
   });
 
   it("dims the cards an item is not linked to while the mouse is on it, keeping a linked section's cards lit", async () => {
