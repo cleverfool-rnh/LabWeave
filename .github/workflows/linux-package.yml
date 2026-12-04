@@ -7,6 +7,8 @@ on:
       ref:
         description: 打哪一份代码（标签或提交）
         required: true
+  push:
+    branches: [linux-ubuntu2404]
 
 permissions:
   contents: read
@@ -17,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -43,11 +45,7 @@ jobs:
             librsvg2-dev \
             patchelf \
             xdg-utils \
-            libfuse2t64 \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good
+            libfuse2t64
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
