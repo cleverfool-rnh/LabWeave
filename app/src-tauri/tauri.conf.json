@@ -33,7 +33,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "rpm", "dmg", "app"],
+    "targets": ["nsis", "deb", "appimage", "rpm", "dmg", "app"],
     "createUpdaterArtifacts": false,
     "category": "Productivity",
     "longDescription": "A local-only research workbench based on Project Graph: papers, images and notes from one research folder on a whiteboard.",
