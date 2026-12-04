@@ -33,8 +33,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "rpm", "dmg", "app"],
+    "targets": ["nsis", "deb", "appimage", "rpm", "dmg", "app"],
     "createUpdaterArtifacts": false,
+    "homepage": "https://github.com/xw-Soleil/LabWeave",
     "category": "Productivity",
     "longDescription": "A local-only research workbench based on Project Graph: papers, images and notes from one research folder on a whiteboard.",
     "shortDescription": "Research workbench",
@@ -52,7 +53,13 @@
     },
     "linux": {
       "appimage": {
-        "bundleMediaFramework": true
+        "bundleMediaFramework": false
+      },
+      "deb": {
+        "desktopTemplate": "linux/LabWeave.desktop.hbs"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/LabWeave.desktop.hbs"
       }
     },
     "macOS": {

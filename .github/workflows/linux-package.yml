@@ -1,0 +1,71 @@
+name: Linux package (Ubuntu 24.04)
+
+# 只能手动触发：在云端 Ubuntu 24.04 上打 .deb 和 .AppImage 安装包。打出来的放在这次运行的附件里，不自动发布，核对过再由人传到 Release
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 打哪一份代码（标签或提交）
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            libfuse2t64
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm build:no-tauri
+
+      - name: Build Ubuntu 24.04 packages (.deb & .AppImage)
+        env:
+          # Ubuntu 24.04 的系统库带 .relr.dyn 段，linuxdeploy 自带的旧版 strip 处理不了；Rust 产物本身已开 strip = true
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: pnpm --filter @graphif/project-graph tauri build --bundles deb,appimage
+
+      # 辅助程序没打进去的话白板打不开，连同没打包的两个程序一起留下来核对
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-24.04-package
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            app/src-tauri/target/release/bundle/deb/*.deb
+            app/src-tauri/target/release/bundle/appimage/*.AppImage
+            app/src-tauri/target/release/project-graph
+            app/src-tauri/target/release/project-graph-ownership-helper
