@@ -1712,5 +1712,13 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 
 ### 141. 0.3.2 内测版（2026-12-02）
 
-- 内容是 0.3.1 加上第 139、140 条。这一版起带应用内更新；装着 0.3.1 及以前的要手动装一次 0.3.2。
+- 内容是 0.3.1 加上第 139、140、149 条（第 142～148 条在 `canvas-tasks` 分支上，不在这一版里）。这一版起带应用内更新，也是第一次提供 Ubuntu 24.04 安装包；装着 0.3.1 及以前的要手动装一次 0.3.2。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.1` 改成 `0.3.2`。
+
+### 149. Ubuntu 24.04（Linux）检查与打包流程（2026-12-04）
+
+- 原来 GitHub Actions 只在 Windows 和 macOS 上跑检查，也只有 Windows 的云端打包流程；`tauri.conf.json` 的打包目标里没有 `deb` 和 `appimage`。
+- `.github/workflows/check.yml`：检查矩阵加入 `ubuntu-24.04`，安装 WebKitGTK 4.1 等系统开发库后执行类型检查、Rust 单元测试、前端测试与 Linux 调试编译。
+- `.github/workflows/linux-package.yml`：新增手动触发的 Ubuntu 24.04 打包工作流，构建 `.deb` 与 `.AppImage` 安装包，并将安装包与 `project-graph`、`project-graph-ownership-helper` 二进制一起上传为构建附件（打包时设置 `NO_STRIP=true` 与 `APPIMAGE_EXTRACT_AND_RUN=1` 适配 Ubuntu 24.04）。
+- `app/src-tauri/tauri.conf.json` 与 `app/src-tauri/Cargo.toml`：`bundle.targets` 补充 `deb` 与 `appimage`；关闭 `bundle.linux.appimage.bundleMediaFramework` 不再向 AppImage 打包 GStreamer 插件；新增自定义桌面入口模板 `app/src-tauri/linux/LabWeave.desktop.hbs` 补上 `Exec={{exec}} %u` 与规范 `MimeType` 尾分号；`Cargo.toml` 的作者改为 `LabWeave`（`.deb` 的维护者取这里），补充仓库主页。
+- 不设 `bundle.publisher`：它默认取标识符里的 `ai4know`，Windows 安装器用它拼注册表里记安装位置的键（`Software\<发布者>\LabWeave`），改了以后从 0.3.1 升级会找不到原来的安装位置。

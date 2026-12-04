@@ -2,7 +2,7 @@
 name = "project-graph"
 version = "0.1.0"
 description = "A Tauri App"
-authors = ["you"]
+authors = ["LabWeave"]
 edition = "2021"
 default-run = "project-graph"
 
