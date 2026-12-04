@@ -1693,7 +1693,7 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `ui-polish` 快进合进 `main`，内容是 0.3.0 加上第 130～137 条。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.0` 改成 `0.3.1`。先在 `7c9ce4c9` 里写成了 `0.4.0`，这版没有大改动，下一个提交改回 `0.3.1`；`0.4.0` 没有发布。
 
-### 139. Ubuntu 24.04（Linux）检查与打包流程（2026-12-04）
+### 149. Ubuntu 24.04（Linux）检查与打包流程（2026-12-04）
 
 - 原来 GitHub Actions 只在 Windows 和 macOS 上跑检查，也只有 Windows 的云端打包流程；`tauri.conf.json` 的打包目标里没有 `deb` 和 `appimage`。
 - `.github/workflows/check.yml`：检查矩阵加入 `ubuntu-24.04`，安装 WebKitGTK 4.1 等系统开发库后执行类型检查、Rust 单元测试、前端测试与 Linux 调试编译。
