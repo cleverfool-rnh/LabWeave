@@ -7,8 +7,6 @@ on:
       ref:
         description: 打哪一份代码（标签或提交）
         required: true
-  push:
-    branches: [linux-ubuntu2404]
 
 permissions:
   contents: read
@@ -19,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.ref }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
