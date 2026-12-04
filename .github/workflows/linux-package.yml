@@ -1,14 +1,12 @@
 name: Linux package (Ubuntu 24.04)
 
-# 在云端 Ubuntu 24.04 上打 .deb 和 .AppImage 安装包。打出来的放在这次运行的附件里，不自动发布，核对过再由人传到 Release
+# 只能手动触发：在云端 Ubuntu 24.04 上打 .deb 和 .AppImage 安装包。打出来的放在这次运行的附件里，不自动发布，核对过再由人传到 Release
 on:
   workflow_dispatch:
     inputs:
       ref:
         description: 打哪一份代码（标签或提交）
         required: true
-  push:
-    branches: [linux-ubuntu2404]
 
 permissions:
   contents: read
@@ -19,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.ref }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
