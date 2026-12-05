@@ -1,0 +1,39 @@
+name: Windows test build
+
+# 临时用：这个分支每次推送，就在云端 Windows 上打一份安装包，放在这次运行的附件里。步骤和 windows-package.yml 一样。
+on:
+  push:
+    branches: [build/windows-inspiration]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm build:no-tauri
+
+      - name: Build installer
+        run: pnpm --filter @graphif/project-graph tauri build --bundles nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/target/release/project-graph.exe
+            app/src-tauri/target/release/project-graph-ownership-helper.exe
