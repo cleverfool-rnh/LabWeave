@@ -22,8 +22,20 @@ export async function identifyDocument(path: string): Promise<{ path: string; ke
   return { path: normalized, key };
 }
 
+/** 网络图片（图床）直接交给 WebView 加载，和 Obsidian、Typora 一样；只认 http(s) */
+export function remoteImageUrl(source: string | undefined): string | undefined {
+  const url = source?.trim();
+  return url && /^https?:\/\/[^/\\]/i.test(url) ? url : undefined;
+}
+
+/** Obsidian 的宽度写法：`![说明|430](地址)`、`![说明|430x200](地址)`，竖线后面是宽度，不算说明文字 */
+export function imageAltAndWidth(alt: string | undefined): { alt: string; width?: number } {
+  const match = /^(.*?)\s*\|\s*(\d+)(?:x\d+)?\s*$/.exec(alt ?? "");
+  return match ? { alt: match[1], width: Number(match[2]) } : { alt: alt ?? "" };
+}
+
 export function resolveDocumentImage(path: string, source: string): string {
-  // Local images use the same scoped fs API as the document; no remote tracking images or file URLs.
+  // 本地图片和笔记走同一套有权限范围的读文件接口；不读 file:// 和绝对路径。网络图片见 remoteImageUrl
   if (/^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(source)) throw new Error("imageNotLocal");
   const decoded = decodeURIComponent(source.split(/[?#]/, 1)[0]);
   if (!decoded || /^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(decoded)) throw new Error("imageNotLocal");

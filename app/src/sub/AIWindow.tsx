@@ -53,6 +53,7 @@ import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { createSubWindow } from "@/core/subWindowOpen";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeResourceTabAtom, store, tabsAtom } from "@/state";
+import { remoteImageUrl } from "@/core/research/DocumentFile";
 import { subscribeReadingAiDraft } from "@/core/research/ReadingContext";
 import { ReportLinkAnchor, reportLinkRehypePlugins } from "@/core/research/ReportLinkMarkdown";
 import { cn } from "@/utils/cn";
@@ -189,9 +190,11 @@ function AIConfigNotice({ problems }: { problems: AIConfigProblem[] }) {
   );
 }
 
-// 模型回答里的远程图片不自动加载：笔记或文件名里的提示注入可以借图片地址把内容带出去
+// 回答里的网络图片和笔记预览一样直接显示；不带来源页，免得图床按防盗链拒绝
 function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   if (typeof src === "string" && /^(data:|blob:)/i.test(src)) return <img src={src} alt={alt ?? ""} />;
+  const remote = remoteImageUrl(src);
+  if (remote) return <img src={remote} alt={alt ?? ""} referrerPolicy="no-referrer" decoding="async" />;
   return <span className="text-muted-foreground">[{alt || "image"}]</span>;
 }
 

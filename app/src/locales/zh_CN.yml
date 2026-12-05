@@ -3185,7 +3185,7 @@ research:
       pdfEmpty: 此 PDF 文件为空，无法打开。
       pdfTooLarge: 此 PDF 超过阅读器的 128 MiB 上限，请用系统程序打开。
       pdfRenderFailed: PDF 页面图像无法显示。请重试或用系统程序打开。
-      imageNotLocal: 预览仅加载有权读取的本地相对路径图片。
+      imageNotLocal: 无法显示此图片。图片地址请使用相对于笔记的路径，或以 https:// 开头的网址。
       unsupportedLink: 预览只打开本地 Markdown 和 PDF 链接。其他文件请从文件面板打开。
       noteNotFound: 找不到这个笔记。
       linkReadFailed: 无法读取笔记链接，请检查项目或文献库文件夹是否可用。

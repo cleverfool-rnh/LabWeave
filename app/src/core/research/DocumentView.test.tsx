@@ -211,8 +211,23 @@ describe("Markdown document view", () => {
     await act(async () => root.render(null));
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local-image");
   });
-  it("does not load remote image URLs from untrusted Markdown", async () => {
-    mocks.readFile.mockResolvedValue(new TextEncoder().encode("![tracking](https://host/pixel.png)"));
+  it("shows web images directly with the Obsidian width, without a referrer or a file read", async () => {
+    mocks.readFile.mockResolvedValue(new TextEncoder().encode("![B3 结构|430](https://img.example.com/b3.png)"));
+    const tab = new DocumentTab("/r/a.md", "markdown");
+    await tab.loadMarkdown();
+    await act(async () => root.render(<DocumentView tab={tab} />));
+    const image = container.querySelector("img");
+    expect(image?.getAttribute("src")).toBe("https://img.example.com/b3.png");
+    expect(image?.getAttribute("alt")).toBe("B3 结构");
+    expect(image?.getAttribute("width")).toBe("430");
+    expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(mocks.readFile).toHaveBeenCalledOnce();
+    await act(async () => image!.dispatchEvent(new Event("error")));
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("B3 结构: document.imageFailed");
+  });
+  it("still refuses absolute image paths and file URLs", async () => {
+    mocks.readFile.mockResolvedValue(new TextEncoder().encode("![secret](file:///Users/me/a.png)"));
     const tab = new DocumentTab("/r/a.md", "markdown");
     await tab.loadMarkdown();
     await act(async () => root.render(<DocumentView tab={tab} />));
