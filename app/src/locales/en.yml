@@ -3113,7 +3113,7 @@ research:
       pdfEmpty: This PDF file is empty and cannot be opened.
       pdfTooLarge: This PDF exceeds the 128 MiB reader limit. Open it with a system app.
       pdfRenderFailed: The PDF page image could not be displayed. Retry or open it with a system app.
-      imageNotLocal: Preview only loads permitted local images using relative paths.
+      imageNotLocal: Can't show this image. Use a path relative to the note, or a web address starting with https://.
       unsupportedLink: Preview can open local Markdown and PDF links only. Open other files from the file panel.
       noteNotFound: Could not find this note.
       linkReadFailed: Could not read note links. Check that the project or library folder is available.

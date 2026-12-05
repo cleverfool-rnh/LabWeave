@@ -59,7 +59,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { HighlightedCode } from "./CodeHighlight";
-import { editorText, resolveDocumentImage } from "./DocumentFile";
+import { editorText, imageAltAndWidth, remoteImageUrl, resolveDocumentImage } from "./DocumentFile";
 import { DocumentTab, documentError, documentText as t, openDocumentFile } from "./DocumentTab";
 import MarkdownEditor, { type MarkdownEditMode } from "./MarkdownEditor";
 import type { LivePreviewConfig } from "./MarkdownLivePreview";
@@ -183,59 +183,66 @@ function ImageMenu({ path, children }: { path: string; children: ReactElement })
 function DocumentImage({
   path,
   src,
-  alt,
-  width,
+  alt: rawAlt,
+  width: givenWidth,
 }: {
   path: string;
   src?: string;
   alt?: string;
   width?: number | string;
 }) {
+  const { alt, width: altWidth } = imageAltAndWidth(rawAlt);
+  const width = givenWidth ?? altWidth;
+  const remote = remoteImageUrl(src);
   const resolved = useMemo(() => {
+    if (remote) return {};
     try {
       return { path: resolveDocumentImage(path, src ?? "") };
     } catch (error) {
       return { error: documentError(error) };
     }
-  }, [path, src]);
+  }, [path, src, remote]);
   const { image, setImage } = useImageUrl(resolved.path);
-  const error = resolved.error ?? image.error;
+  const [failedRemote, setFailedRemote] = useState<string>();
+  const error = resolved.error ?? image.error ?? (remote && failedRemote === remote ? t("imageFailed") : undefined);
   if (error)
     return (
       <span role="status" className="text-destructive">
         {alt || src}: {error}
       </span>
     );
-  return image.url && resolved.path ? (
-    <ImageMenu path={resolved.path}>
-      {/* 大图在后台解码，滚到图片时不卡一下。
-          没写宽度的图和用户的 Obsidian（博客）一样当二倍图，显示成原图一半，最宽到正文宽度 */}
-      <img
-        src={image.url}
-        alt={alt ?? ""}
-        width={width}
-        decoding="async"
-        onLoad={(event) => {
-          const element = event.currentTarget;
-          if (width === undefined && element.naturalWidth && !/\.svg$/i.test(src ?? ""))
-            element.style.width = `${element.naturalWidth / 2}px`;
-        }}
-        onError={() => setImage({ error: t("imageFailed") })}
-        onMouseDown={(event) => {
-          // 右键、⌘ 点击时编辑器不要把光标挪进来露出原文
-          if (event.button === 2 || (isMac ? event.metaKey : event.ctrlKey)) event.stopPropagation();
-        }}
-        onClick={(event) => {
-          if (!(isMac ? event.metaKey : event.ctrlKey)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          openImageTab(resolved.path!);
-        }}
-      />
-    </ImageMenu>
-  ) : (
-    <span>{t("loading")}</span>
+  const url = remote ?? image.url;
+  if (!url) return <span>{t("loading")}</span>;
+  const img = (
+    // 大图在后台解码，滚到图片时不卡一下。
+    // 没写宽度的图和用户的 Obsidian（博客）一样当二倍图，显示成原图一半，最宽到正文宽度。
+    // 网络图片不带来源页：不少图床按来源页防盗链，来源是本程序时会拒绝
+    <img
+      src={url}
+      alt={alt}
+      width={width}
+      decoding="async"
+      referrerPolicy={remote ? "no-referrer" : undefined}
+      onLoad={(event) => {
+        const element = event.currentTarget;
+        if (width === undefined && element.naturalWidth && !/\.svg(?:[?#]|$)/i.test(src ?? ""))
+          element.style.width = `${element.naturalWidth / 2}px`;
+      }}
+      onError={() => (remote ? setFailedRemote(remote) : setImage({ error: t("imageFailed") }))}
+      onMouseDown={(event) => {
+        // 右键、⌘ 点击时编辑器不要把光标挪进来露出原文
+        if (event.button === 2 || (isMac ? event.metaKey : event.ctrlKey)) event.stopPropagation();
+      }}
+      onClick={(event) => {
+        if (!(isMac ? event.metaKey : event.ctrlKey)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (remote) void open(remote);
+        else openImageTab(resolved.path!);
+      }}
+    />
   );
+  return resolved.path ? <ImageMenu path={resolved.path}>{img}</ImageMenu> : img;
 }
 
 /** 在软件里看图：默认缩到放得下，点一下看原图大小 */

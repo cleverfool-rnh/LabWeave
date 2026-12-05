@@ -1722,3 +1722,12 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `.github/workflows/linux-package.yml`：新增手动触发的 Ubuntu 24.04 打包工作流，构建 `.deb` 与 `.AppImage` 安装包，并将安装包与 `project-graph`、`project-graph-ownership-helper` 二进制一起上传为构建附件（打包时设置 `NO_STRIP=true` 与 `APPIMAGE_EXTRACT_AND_RUN=1` 适配 Ubuntu 24.04）。
 - `app/src-tauri/tauri.conf.json` 与 `app/src-tauri/Cargo.toml`：`bundle.targets` 补充 `deb` 与 `appimage`；关闭 `bundle.linux.appimage.bundleMediaFramework` 不再向 AppImage 打包 GStreamer 插件；新增自定义桌面入口模板 `app/src-tauri/linux/LabWeave.desktop.hbs` 补上 `Exec={{exec}} %u` 与规范 `MimeType` 尾分号；`Cargo.toml` 的作者改为 `LabWeave`（`.deb` 的维护者取这里），补充仓库主页。
 - 不设 `bundle.publisher`：它默认取标识符里的 `ai4know`，Windows 安装器用它拼注册表里记安装位置的键（`Software\<发布者>\LabWeave`），改了以后从 0.3.1 升级会找不到原来的安装位置。
+
+### 150. 笔记和 AI 回答里显示网络图片（2026-12-05）
+
+- 原来笔记预览只显示笔记旁边的本地图片，图床等网络图片一律拦下，显示「预览仅加载有权读取的本地相对路径图片」；AI 回答里的网络图片也只显示成「[说明]」。
+- 现在 `http://`、`https://` 开头的图片直接显示（和 Obsidian、Typora 一样），阅读模式、实时预览和 AI 回答都一样。请求不带来源页（`referrerPolicy="no-referrer"`），不少图床按来源页防盗链。⌘（Ctrl）点网络图片用浏览器打开；右键菜单里的那些本地文件操作只对本地图片有。
+- 认 Obsidian 的宽度写法 `![说明|430](地址)`、`![说明|430x200](地址)`：竖线后面是宽度，原来会被当成说明文字显示出来。
+- 仍然不显示：`file://`、绝对路径、`data:` 等其他地址，以及 Markdown 里夹带的 HTML 图片。提示改成「无法显示此图片。图片地址请使用相对于笔记的路径，或以 https:// 开头的网址。」
+- 代码：`app/src/core/research/DocumentFile.ts` 新增 `remoteImageUrl`、`imageAltAndWidth`；`DocumentView.tsx` 的 `DocumentImage`、`app/src/sub/AIWindow.tsx` 的 `SafeMarkdownImage` 用它们。
+- `CLAUDE.md`：按用户要求删掉「数据只留在本机」那一条和它下面的四条联网例外；CI 那一行补上 Ubuntu 24.04。

@@ -5,7 +5,9 @@ import {
   documentPath,
   DocumentRangeReader,
   editorText,
+  imageAltAndWidth,
   MarkdownDocument,
+  remoteImageUrl,
   resolveDocumentImage,
   type MarkdownFileIO,
 } from "./DocumentFile";
@@ -31,8 +33,30 @@ describe("document paths", () => {
     "%5C%2Fhost/a.png",
     "%2Fprivate/a.png",
     "C:\\private\\a.png",
-  ])("rejects automatic remote or protocol image loads: %s", (source) => {
+  ])("never resolves a URL or an absolute path to a local file: %s", (source) => {
     expect(() => resolveDocumentImage("/r/a.md", source)).toThrow("imageNotLocal");
+  });
+  it.each([
+    ["https://img.example.com/a.png", "https://img.example.com/a.png"],
+    [" HTTP://img.example.com/a.png?x=1 ", "HTTP://img.example.com/a.png?x=1"],
+    ["//host/a.png", undefined],
+    ["https:///a.png", undefined],
+    ["data:image/png,xx", undefined],
+    ["file:///private/a.png", undefined],
+    ["../fig/a.png", undefined],
+    [undefined, undefined],
+  ])("shows web images directly: %s", (source, expected) => {
+    expect(remoteImageUrl(source)).toBe(expected);
+  });
+  it.each([
+    ["B3 结构|430", { alt: "B3 结构", width: 430 }],
+    ["图 1 | 300x200", { alt: "图 1", width: 300 }],
+    ["|200", { alt: "", width: 200 }],
+    ["a|b", { alt: "a|b" }],
+    ["没有宽度", { alt: "没有宽度" }],
+    [undefined, { alt: "" }],
+  ])("reads the Obsidian image width from the alt text: %s", (alt, expected) => {
+    expect(imageAltAndWidth(alt)).toEqual(expected);
   });
   it("normalizes dot segments, Windows case and verbatim prefixes for duplicate tabs", () => {
     expect(documentPath("/r/notes/../a.md")).toBe("/r/a.md");
