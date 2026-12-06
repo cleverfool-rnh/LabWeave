@@ -43,7 +43,8 @@ describe("research menu", () => {
       "researchFocusWorkspace",
       "researchToggleAIChat",
       "researchToggleFileManager",
-      "researchToggleInspiration",
+      "researchOpenInspiration",
+      "researchQuickCapture",
       "researchToggleAlwaysOnTop",
     ]);
     expect(view?.children?.at(-2)?.type).toBe("separator");

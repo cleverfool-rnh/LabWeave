@@ -3106,6 +3106,7 @@ research:
       menu: 選中文字的操作
       translate: 翻譯
       askAi: 問 AI
+      capture: 記到靈感庫
       copy: 複製
     toBoard:
       action: 發到白板
@@ -3379,9 +3380,12 @@ research:
       researchToggleFileManager:
         title: 文件
         description: 打開或收起左側的文件面板
-      researchToggleInspiration:
+      researchOpenInspiration:
         title: 靈感庫
-        description: 打開或收起左側的靈感庫面板
+        description: 打開靈感庫頁，或者切到它
+      researchQuickCapture:
+        title: 記一筆
+        description: 彈出一個小窗記靈感，記完留在原來的頁面；在 PDF、筆記裡會帶上正在讀的文件和頁碼
       researchToggleAlwaysOnTop:
         title: 窗口置頂
         description: 讓窗口一直顯示在其他窗口上面，再選一次取消
@@ -4087,32 +4091,143 @@ research:
       idea: 想法
       question: 疑問
       todo: 待辦
-    placeholder:
-      idea: 冒出什麼想法？敲一句，回車記下
-      question: 有什麼沒想明白？敲一句，回車記下
-      todo: 想起什麼要做？敲一句，回車記下
+    status:
+      open: 待整理
+      placed: 已上白板
+      archived: 歸檔
+    sourceKinds:
+      ai: AI 對話
+      other: 其他
+    sourceGroups:
+      doc: 論文和筆記
+      board: 白板
+      web: 網頁和論壇
+      video: 視頻
+      ai: AI 對話
+      other: 其他
+    sites:
+      bilibili: B站視頻
+      bilibiliShort: B站短鏈接
+      youtube: YouTube 視頻
+      douyin: 抖音視頻
+      ixigua: 西瓜視頻
+      vimeo: Vimeo 視頻
+      zhihu: 知乎
+      zhihu_question: 知乎問題
+      zhihu_answer: 知乎回答
+      zhihu_article: 知乎文章
+      xiaohongshu: 小紅書
+      weibo: 微博
+      x: X
+      reddit: Reddit 帖子
+      v2ex: V2EX 帖子
+      hackerNews: Hacker News 帖子
+      stackOverflow: Stack Overflow 問答
+      github: GitHub
+      github_issue: GitHub Issue
+      github_discussion: GitHub 討論
+      github_pull: GitHub PR
+      wechat: 公眾號文章
+      arxiv: arXiv
+      doi: DOI
+      openreview: OpenReview
+      web: 網頁
+    page: "第 {{n}} 頁"
+    composer: 記一條靈感
+    composerPlaceholder: 記一筆…可以貼鏈接、貼截圖，敲 # 加標籤
     add: 記下
-    filterAll: 全部
-    empty: 還沒有記下什麼。想到什麼先丟進來，想清楚了再拖到白板上
-    emptyFiltered: 這一類還沒有
-    placed: "已上白板（{{n}}）"
+    enterToSave: 回車記下，Shift+回車換行
+    addImage: 加圖片
+    addImageHint: 加圖片（也可以直接粘貼截圖，或者把圖片拖進來）
+    addQuote: 加原文
+    otherSource: 寫出處
+    otherSourceHint: 寫出處：組會、講座、和人聊天時聽到的
+    otherSourcePlaceholder: 比如「組會 · 王老師提的」，也可以貼一個網址
+    noClipboardImage: 剪貼板裡沒有圖片
+    videoTime: 時間點
+    videoTimePlaceholder: 從幾分幾秒
+    search: 搜索靈感
+    searchPlaceholder: 搜文字、標籤、出處、網址
+    clearSearch: 清空搜索
+    filter: 篩選
+    filterKinds: 種類
+    filterSources: 出處
+    withImages: 有圖片
+    clearFilter: 去掉這個條件
+    today: "今天 · {{date}}"
+    yesterday: "昨天 · {{date}}"
+    empty: 還沒有記下什麼。想到什麼先丟進來：看視頻、刷論壇時冒出的也行，貼個鏈接就好；想清楚了再拖到白板上
+    emptyFiltered: 沒有符合條件的
+    untitled: （沒寫字）
+    dropHint: 鬆開放到白板
+    linkCount: "{{n}} 個鏈接"
     placedOn: "已上白板 · {{board}}"
+    revealPlaced: 打開白板，找到這張卡
+    nodeGone: "「{{board}}」上已經找不到這張卡了"
+    boardGone: "找不到白板「{{board}}」了"
+    filterByTag: "只看「{{tag}}」"
+    filterBySource: 只看這個出處記下的
+    removeTag: "去掉標籤「{{tag}}」"
+    removeSource: 不帶出處
+    removeImage: 去掉這張圖
+    removeLink: 去掉這個鏈接
+    playFrom: "從 {{time}} 開始播"
+    openSource: 打開
+    addToLibrary: 加到文獻庫
     more: 更多操作
+    openDetail: 打開詳情
     toBoard: 發到白板
-    edit: 編輯
+    askAi: 問 AI
+    edit: 正文
+    textPlaceholder: 寫點什麼
     changeKind: 改成…
-    unplace: 標成還沒上白板
+    archive: 歸檔（先不想了，但留著）
+    unarchive: 拿回待整理
+    unplace: 標回待整理
     delete: 刪除
     deleteTitle: 刪除這條靈感？
     deleteHint: "「{{text}}」刪掉以後找不回來。白板上已經生成的節點不受影響。"
     markDone: 標成做完了
     markUndone: 標成還沒做
+    detail: 靈感詳情
+    closeDetail: 關閉詳情
+    tags: 標籤
+    addTag: 加標籤
+    addTagPlaceholder: 加標籤，用 / 分層
+    images: "圖片（{{n}}/{{max}}）"
+    pasteImageHint: 在這裡粘貼截圖也能加進來
+    imageViewer: 看大圖
+    previousImage: 上一張
+    nextImage: 下一張
+    source: 出處
+    quote: 原文
+    quotePlaceholder: 原文：PDF 裡選中的、論壇裡複製的那段
+    links: 相關鏈接
+    addLink: 加鏈接
+    addLinkPlaceholder: 貼一個網址，回車
+    placedBoards: 上過的白板
+    createdAt: "{{time}} 記下"
+    updatedAt: "{{time}} 改過"
+    board:
+      source: 出處：
+      tags: 標籤：
+      links: 相關鏈接：
+      untitled: 靈感
+    capture:
+      title: 記一筆
+      hint: Esc 關閉
+      saved: 記下了
+      open: 打開靈感庫
     loadFailed: "靈感庫沒讀出來：{{message}}"
     errors:
       corrupt: 靈感庫的文件（項目文件夾裡的 .workbench/靈感庫.json）內容不對，讀不了。為了不把它蓋掉，現在不能記新的；把這個文件改好或者挪走再試
+      newer: 靈感庫的文件是更新版本的程序寫的，這一版讀不了。為了不把它蓋掉，現在不能記新的；請把程序更新到最新版
       missing: 這一條已經在別處刪掉了
-      empty: 內容不能是空的
+      empty: 內容不能是空的：寫一句話，或者加一張圖、一個鏈接
       noProject: 先選一個項目，再用靈感庫
+      tooManyImages: 一條靈感最多放 9 張圖
+      tooManyLinks: 一條靈感最多放 10 個鏈接
+      badLink: 只認 http 和 https 開頭的網址
   nodeRecord:
     float: 便籤
     toggleFloat: 便籤：隨手記待辦、進展、問題和下一步

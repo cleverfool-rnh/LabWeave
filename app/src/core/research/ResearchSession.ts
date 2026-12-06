@@ -54,7 +54,7 @@ import { FolderOpen } from "lucide-react";
 import { toast } from "sonner";
 import { URI } from "vscode-uri";
 
-export type ResearchPanel = "files" | "ai" | "inspiration";
+export type ResearchPanel = "files" | "ai";
 
 export interface ResearchWorkspaceItem {
   absPath: string;
@@ -97,7 +97,7 @@ function toStoredPath(fsPath: string) {
   return ResearchFolder.getRoot() ? ResearchFolder.toRelative(fsPath) : fsPath.replace(/\\/g, "/");
 }
 
-const panelTabIds: Record<ResearchPanel, Set<string>> = { files: new Set(), ai: new Set(), inspiration: new Set() };
+const panelTabIds: Record<ResearchPanel, Set<string>> = { files: new Set(), ai: new Set() };
 
 /** 面板模块打开标签页后调用，竖栏和会话记录就能准确认出它 */
 export function markResearchPanelTab(panel: ResearchPanel, tabId: string) {
@@ -106,8 +106,7 @@ export function markResearchPanelTab(panel: ResearchPanel, tabId: string) {
 
 // 面板模块还没调用 markResearchPanelTab 时，按它们 open() 里固定的选项认
 function looksLikePanel(panel: ResearchPanel, tab: Tab) {
-  // 灵感库面板是同步登记的，不用猜
-  if (panel === "inspiration" || !(tab instanceof ComponentTab) || tab.closable) return false;
+  if (!(tab instanceof ComponentTab) || tab.closable) return false;
   if (panel === "files") return tab.icon === FolderOpen;
   return tab.contextTarget === "activeResourceTab" && tab.titleBarOverlay && !tab.closeOnEscape && tab.title === "";
 }
@@ -443,14 +442,12 @@ export async function promptNewWorkspace(): Promise<string | null> {
 export async function openResearchPanel(panel: ResearchPanel) {
   if (panel === "files") {
     FileManagerWindow.open();
-  } else if (panel === "inspiration") {
-    (await import("./InspirationPanel")).openInspirationPanel();
   } else {
     (await import("@/sub/AIWindow")).default.open();
   }
 }
 
-const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { files: "left", ai: "right", inspiration: "left" };
+const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { files: "left", ai: "right" };
 
 /**
  * 竖栏按钮、快捷键切换面板。面板在左右侧栏里时（默认）只切换固定/收起，不关掉，
@@ -462,7 +459,6 @@ export async function toggleResearchPanel(panel: ResearchPanel) {
   const edge = sideEdgeOfGroup(group?.id);
   if (tab && !edge) {
     if (panel === "files") await FileManagerWindow.toggle();
-    else if (panel === "inspiration") await (await import("./InspirationPanel")).toggleInspirationPanel();
     else (await import("@/sub/AIWindow")).default.toggle();
     return;
   }
@@ -547,11 +543,7 @@ export function persistResearchSession() {
       active instanceof Project && !active.closing && active.uri.scheme === "file" && !isTemporaryWorkspace(active)
         ? toStoredPath(active.uri.fsPath)
         : unreachableActive,
-    panels: {
-      files: !!findResearchPanelTab("files"),
-      ai: !!findResearchPanelTab("ai"),
-      inspiration: !!findResearchPanelTab("inspiration"),
-    },
+    panels: { files: !!findResearchPanelTab("files"), ai: !!findResearchPanelTab("ai") },
   };
   if (JSON.stringify(next) !== JSON.stringify(Settings.researchSession)) {
     Settings.researchSession = next;
@@ -602,8 +594,7 @@ export async function startResearchSession(): Promise<boolean> {
 
   // 面板按上次固定没固定显示：恢复时打开面板不算「要用它」，不自动固定
   await withoutAutoPin(async () => {
-    // 灵感库和文件面板在同一侧，后打开的显示在前面：先开灵感库，启动后左侧栏露出来的还是文件
-    for (const panel of ["inspiration", "files", "ai"] as const) {
+    for (const panel of ["files", "ai"] as const) {
       if (!session.panels[panel]) continue;
       try {
         await openResearchPanel(panel);
@@ -662,9 +653,14 @@ export function registerResearchSession() {
       "toggleAI",
       handle(() => toggleResearchPanel("ai")),
     ),
+    // 灵感库页和「记一笔」小窗用到才加载
     onResearchEvent(
-      "toggleInspiration",
-      handle(() => toggleResearchPanel("inspiration")),
+      "openInspiration",
+      handle(async () => (await import("./InspirationTab")).openInspirationTab()),
+    ),
+    onResearchEvent(
+      "quickCapture",
+      handle(async () => (await import("./InspirationCapture")).openQuickCapture()),
     ),
     registerSidePanels(),
   ];

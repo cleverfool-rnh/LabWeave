@@ -11,7 +11,6 @@ import {
   peekFilesPanel,
   researchFilesVersionAtom,
   workspacePopoverOpenAtom,
-  type ResearchPanel,
   type ResearchWorkspaceItem,
 } from "@/core/research/ResearchSession";
 import { emitResearchEvent } from "@/core/research/ResearchShell";
@@ -22,6 +21,7 @@ import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/Key
 import { Settings } from "@/core/service/Settings";
 import { findTabGroupByTabId, getTabGroups, separateFixedSideGroups, type FixedSideEdge } from "@/core/TabGroup";
 import { TabWorkspace } from "@/core/TabWorkspace";
+import { InspirationTab, openInspirationTab } from "@/core/research/InspirationTab";
 import { LibraryTab, openLibraryTab, warmLibrary } from "@/core/research/LibraryTab";
 import { toggleRecordFloat, useRecordFloatOpen } from "@/core/research/NodeRecordFloat";
 import { activeTabAtom, tabGroupRootAtom, tabsAtom } from "@/state";
@@ -284,7 +284,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   }, []);
 
   // 面板在侧栏里时，按钮亮着表示「侧栏显示着，最前面就是它」；不在侧栏里（定制成了浮动等）时，打开着就算
-  const panelShown = (panel: ResearchPanel) => {
+  const panelShown = (panel: "files" | "ai") => {
     const tab = findResearchPanelTab(panel, tabs);
     if (!tab) return false;
     const group = findTabGroupByTabId(root, tab.id);
@@ -390,6 +390,15 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         >
           <Library />
         </RailButton>
+        {/* 灵感库：还没想清楚、暂时不上白板的想法、疑问、待办，和文献库一样是中间的一页 */}
+        <RailButton
+          label={t("shell.rail.inspiration")}
+          keyBindId="researchOpenInspiration"
+          active={activeTab instanceof InspirationTab}
+          onClick={openInspirationTab}
+        >
+          <Lightbulb />
+        </RailButton>
         {/* 阶段小结：点了以后画布变成题板来整理，再点一次退出。要有一块白板开着 */}
         <RailButton
           label={t("shell.rail.summary")}
@@ -402,15 +411,6 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         {/* 便签：随手记待办、进展、问题、下一步，记下的在定格时跟着节点封存 */}
         <RailButton label={t("nodeRecord.toggleFloat")} active={noteOpen} onClick={toggleRecordFloat}>
           <StickyNote />
-        </RailButton>
-        {/* 灵感库：还没想清楚、暂时不上白板的想法、疑问、待办，在左侧栏里和文件并排 */}
-        <RailButton
-          label={t("shell.rail.inspiration")}
-          keyBindId="researchToggleInspiration"
-          active={panelShown("inspiration")}
-          onClick={() => emitResearchEvent("toggleInspiration")}
-        >
-          <Lightbulb />
         </RailButton>
         {!docked && (
           <div className="bg-border/80 my-[calc(0.125rem*var(--pg-ui-scale,1))] h-px w-[calc(1.25rem*var(--pg-ui-scale,1))]" />

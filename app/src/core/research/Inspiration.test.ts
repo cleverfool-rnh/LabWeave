@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   addInspiration,
   clearInspirationPlaced,
+  extractTags,
   flushInspirationWrites,
+  hasTag,
   inspirationPath,
+  inspirationSearchText,
+  inspirationStatus,
   loadInspirations,
   markInspirationPlaced,
+  normalizeTag,
   parseInspirations,
   removeInspiration,
   serializeInspirations,
@@ -45,8 +50,10 @@ describe("inspiration library file", () => {
 
   it("refuses a file it did not write instead of treating it as empty", async () => {
     expect(() => parseInspirations("{ not json")).toThrow("inspiration.corrupt");
-    expect(() => parseInspirations('{"version":2,"items":[]}')).toThrow("inspiration.corrupt");
+    expect(() => parseInspirations('{"version":"2","items":[]}')).toThrow("inspiration.corrupt");
     expect(() => parseInspirations('{"version":1,"items":[{"id":"a","kind":"dream"}]}')).toThrow("inspiration.corrupt");
+    // 更新版本的程序写的：说清楚是版本问题，同样不覆盖
+    expect(() => parseInspirations('{"version":3,"items":[]}')).toThrow("inspiration.newer");
 
     const { io, disk, writes } = memoryFiles({ [file]: "{ not json" });
     await expect(addInspiration(root, { kind: "idea", text: "新想法" }, io)).rejects.toThrow("inspiration.corrupt");
@@ -54,15 +61,54 @@ describe("inspiration library file", () => {
     expect(writes).toEqual([]);
   });
 
-  it("fills in fields an older or hand-edited file leaves out", () => {
+  it("reads a version 1 file by filling in the later fields, and writes version 2", async () => {
     const [item] = parseInspirations(
       JSON.stringify({
         version: 1,
         items: [{ id: "a", kind: "todo", text: "跑实验", createdAt: "t", updatedAt: "t" }],
       }),
     );
-    expect(item.done).toBe(false);
-    expect(item.placed).toEqual([]);
+    expect(item).toEqual({
+      id: "a",
+      kind: "todo",
+      text: "跑实验",
+      createdAt: "t",
+      updatedAt: "t",
+      done: false,
+      placed: [],
+      tags: [],
+      images: [],
+      links: [],
+      forAi: false,
+      author: "user",
+    });
+
+    const { io, disk } = memoryFiles({ [file]: JSON.stringify({ version: 1, items: [item] }) });
+    await addInspiration(root, { kind: "idea", text: "新的" }, io);
+    expect(JSON.parse(disk.get(file)!).version).toBe(2);
+  });
+});
+
+describe("tags written in the text", () => {
+  it("takes a trailing run of #tags out of the text, and only the # from tags inside a sentence", () => {
+    expect(extractTags("这个热图画法可以拿来画 Fig.5 #可视化 #方法/注意力")).toEqual({
+      text: "这个热图画法可以拿来画 Fig.5",
+      tags: ["可视化", "方法/注意力"],
+    });
+    expect(extractTags("看看 #RoPE 的外推，#待验证")).toEqual({ text: "看看 RoPE 的外推，", tags: ["RoPE", "待验证"] });
+    expect(extractTags("很好#可视化")).toEqual({ text: "很好", tags: ["可视化"] });
+  });
+
+  it("leaves alone what only looks like a tag: issue numbers, C#, anchors in links", () => {
+    for (const text of ["修 #123", "用 C# 写", "见 https://example.com/page#part"]) {
+      expect(extractTags(text)).toEqual({ text, tags: [] });
+    }
+  });
+
+  it("cleans tags up: no leading #, no empty levels, at most 40 characters, no duplicates", () => {
+    expect(normalizeTag(" ##方法//位置编码/ ")).toBe("方法/位置编码");
+    expect(normalizeTag("a".repeat(50))).toHaveLength(40);
+    expect(extractTags("x #方法 #方法").tags).toEqual(["方法"]);
   });
 });
 
@@ -83,7 +129,65 @@ describe("editing the inspiration library", () => {
   it("rejects an empty card and a card without a project", async () => {
     const { io, writes } = memoryFiles();
     await expect(addInspiration(root, { kind: "idea", text: "   " }, io)).rejects.toThrow("inspiration.empty");
+    // 只有标签也算空的
+    await expect(addInspiration(root, { kind: "idea", text: "#方法" }, io)).rejects.toThrow("inspiration.empty");
     await expect(addInspiration("", { kind: "idea", text: "想法" }, io)).rejects.toThrow("inspiration.noProject");
+    expect(writes).toEqual([]);
+  });
+
+  it("keeps tags, images, a source and links with the card", async () => {
+    const { io } = memoryFiles();
+    const image = { path: ".workbench/灵感库附件/ab.png", width: 640, height: 360, alt: "" };
+    const item = await addInspiration(
+      root,
+      {
+        kind: "idea",
+        text: "热图画法 #可视化",
+        tags: ["方法/注意力", "可视化"],
+        images: [image, image],
+        source: { kind: "video", ref: "https://www.bilibili.com/video/BV1xx411c7mD?t=754", title: "", time: 754 },
+        links: [
+          { url: "https://zhihu.com/question/1", title: " 知乎 " },
+          { url: "https://zhihu.com/question/1", title: "" },
+          { url: "file:///etc/passwd", title: "" },
+        ],
+      },
+      io,
+    );
+    expect(item.text).toBe("热图画法");
+    expect(item.tags).toEqual(["方法/注意力", "可视化"]);
+    expect(item.images).toEqual([image]);
+    expect(item.source).toEqual({
+      kind: "video",
+      ref: "https://www.bilibili.com/video/BV1xx411c7mD?t=754",
+      title: "",
+      time: 754,
+    });
+    // 同一个网址只留一个；不是 http / https 的不收
+    expect(item.links).toEqual([{ url: "https://zhihu.com/question/1", title: "知乎" }]);
+
+    // 只有一张图、一个链接，没写字，也能记
+    const picture = await addInspiration(root, { kind: "idea", text: "", images: [image] }, io);
+    expect(picture.text).toBe("");
+  });
+
+  it("refuses a web source that is not a web address, and too many images or links", async () => {
+    const { io, writes } = memoryFiles();
+    await expect(
+      addInspiration(
+        root,
+        { kind: "idea", text: "x", source: { kind: "web", ref: "javascript:alert(1)", title: "" } },
+        io,
+      ),
+    ).rejects.toThrow("inspiration.badLink");
+    const images = Array.from({ length: 10 }, (_, index) => ({ path: `${index}.png`, width: 1, height: 1, alt: "" }));
+    await expect(addInspiration(root, { kind: "idea", text: "x", images }, io)).rejects.toThrow(
+      "inspiration.tooManyImages",
+    );
+    const links = Array.from({ length: 11 }, (_, index) => ({ url: `https://example.com/${index}`, title: "" }));
+    await expect(addInspiration(root, { kind: "idea", text: "x", links }, io)).rejects.toThrow(
+      "inspiration.tooManyLinks",
+    );
     expect(writes).toEqual([]);
   });
 
@@ -123,6 +227,33 @@ describe("editing the inspiration library", () => {
 
     await expect(updateInspiration(root, item.id, { text: "  " }, io)).rejects.toThrow("inspiration.empty");
     await expect(updateInspiration(root, "gone", { text: "x" }, io)).rejects.toThrow("inspiration.missing");
+  });
+
+  it("adds #tags typed into edited text, changes the source, and archives", async () => {
+    const { io } = memoryFiles();
+    const item = await addInspiration(
+      root,
+      {
+        kind: "idea",
+        text: "相对位置编码",
+        source: { kind: "pdf", ref: "论文/shaw.pdf", title: "Shaw 2018", page: 3 },
+      },
+      io,
+    );
+
+    const tagged = await updateInspiration(root, item.id, { text: "相对位置编码还掉点吗 #待验证" }, io);
+    expect(tagged.text).toBe("相对位置编码还掉点吗");
+    expect(tagged.tags).toEqual(["待验证"]);
+
+    const sourceless = await updateInspiration(root, item.id, { source: null, tags: ["方法"] }, io);
+    expect(sourceless.source).toBeUndefined();
+    expect(sourceless.tags).toEqual(["方法"]);
+
+    const archived = await updateInspiration(root, item.id, { archived: true }, io);
+    expect(inspirationStatus(archived)).toBe("archived");
+    // 再归档一次不改归档时间
+    expect((await updateInspiration(root, item.id, { archived: true }, io)).archivedAt).toBe(archived.archivedAt);
+    expect(inspirationStatus(await updateInspiration(root, item.id, { archived: false }, io))).toBe("open");
   });
 
   it("removes a card, and removing one that is already gone is not an error", async () => {
@@ -170,5 +301,48 @@ describe("editing the inspiration library", () => {
     void addInspiration(root, { kind: "idea", text: "写成了" }, flaky);
     await flushInspirationWrites();
     expect((await loadInspirations(root, io)).map((item) => item.text)).toEqual(["写成了"]);
+  });
+});
+
+describe("sorting cards into inbox, on a board and archived", () => {
+  const base = parseInspirations(
+    JSON.stringify({
+      version: 2,
+      items: [
+        { id: "a", kind: "todo", text: "跑基线", createdAt: "2026-12-01T10:00:00", updatedAt: "2026-12-01T10:00:00" },
+      ],
+    }),
+  )[0];
+  const now = new Date("2026-12-06T09:00:00");
+
+  it("archives a ticked to-do once the day it was ticked is over", () => {
+    expect(inspirationStatus(base, now)).toBe("open");
+    expect(inspirationStatus({ ...base, done: true, updatedAt: "2026-12-06T08:00:00" }, now)).toBe("open");
+    expect(inspirationStatus({ ...base, done: true, updatedAt: "2026-12-05T20:00:00" }, now)).toBe("archived");
+  });
+
+  it("puts archived before placed", () => {
+    const placed = { ...base, placed: [{ board: "主线", path: "主线.prg", nodeId: "n", at: "t" }] };
+    expect(inspirationStatus(placed, now)).toBe("placed");
+    expect(inspirationStatus({ ...placed, archivedAt: "t" }, now)).toBe("archived");
+  });
+
+  it("matches a parent tag to its children, and searches quotes, sources and links too", () => {
+    const item = {
+      ...base,
+      tags: ["方法/位置编码"],
+      source: {
+        kind: "web" as const,
+        ref: "https://zhihu.com/question/1",
+        title: "RoPE 外推",
+        quote: "困惑度直接飙上去",
+      },
+      links: [{ url: "https://arxiv.org/abs/2104.09864", title: "" }],
+    };
+    expect(hasTag(item, "方法")).toBe(true);
+    expect(hasTag(item, "方法/位置编码")).toBe(true);
+    expect(hasTag(item, "方法/位置")).toBe(false);
+    const text = inspirationSearchText(item);
+    for (const needle of ["飙上去", "rope 外推", "zhihu.com", "2104.09864", "位置编码"]) expect(text).toContain(needle);
   });
 });

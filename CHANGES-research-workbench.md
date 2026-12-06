@@ -1723,17 +1723,53 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `app/src-tauri/tauri.conf.json` 与 `app/src-tauri/Cargo.toml`：`bundle.targets` 补充 `deb` 与 `appimage`；关闭 `bundle.linux.appimage.bundleMediaFramework` 不再向 AppImage 打包 GStreamer 插件；新增自定义桌面入口模板 `app/src-tauri/linux/LabWeave.desktop.hbs` 补上 `Exec={{exec}} %u` 与规范 `MimeType` 尾分号；`Cargo.toml` 的作者改为 `LabWeave`（`.deb` 的维护者取这里），补充仓库主页。
 - 不设 `bundle.publisher`：它默认取标识符里的 `ai4know`，Windows 安装器用它拼注册表里记安装位置的键（`Software\<发布者>\LabWeave`），改了以后从 0.3.1 升级会找不到原来的安装位置。
 
-### 150. 灵感库：还没想清楚的想法、疑问、待办先放这里，想清楚了再上白板（2026-12-05）
+### 150. 灵感库：看论文、看视频、刷论坛时冒出来的想法、疑问、待办先记在这里，想清楚了再上白板（2026-12-06）
 
 - 原来零散的想法只能直接画到白板上，或者记进便签；便签记的是当前工作的进展，会进阶段报告，也发不到白板上。
-- 现在左侧栏多一页「灵感库」，和文件面板并排。竖栏加灯泡按钮，快捷键 Cmd/Ctrl+4，「视图」菜单里也有一项。
-  - 顶上敲一句回车就记下（Shift+回车换行），可选「想法 / 疑问 / 待办」，默认想法。
-  - 卡片按新旧排，新的在前；可以按类型筛选；双击原位改字；待办能勾选；点「…」或右键可以改类型、删除（删前问一句）。
-  - 上白板：把卡片拖到白板上，在落点生成文本节点；或者从菜单「发到白板」选一块，放在那块白板视野中间并避开已有卡片，没打开的白板在后台打开。
-  - 发过去的卡片留在库里，标成「已上白板 · 白板名」，默认折叠在列表最下面；菜单里可以标回「还没上白板」。白板上的节点和卡片之后各改各的，不联动。
-- 数据属于整个项目，不进哪一块白板：存在 `<项目文件夹>/.workbench/灵感库.json`。每次改动先重读盘上的文件再改，再写到临时文件后改名；文件内容不是我们写的样子时报错、不覆盖。退出前等没写完的落盘。
-- 面板开没开记在 `Settings.researchSession.panels.inspiration`，重启后恢复；先恢复灵感库再恢复文件面板，左侧栏露出来的还是文件。没有新增设置项。
-- 这一版不做：AI 自动把相近的灵感归到一起、卡片里放图、让 AI 读灵感库、标签和搜索。
-- 新文件（都在 `app/src/core/research/`）：`Inspiration.ts`（数据和读写）、`InspirationPanel.tsx`（面板）、`InspirationToBoard.ts`（上白板）。
-- 接入处：`subWindowOpenModes.ts` 登记 `InspirationWindow`（默认停在左侧）；`ResearchSession.ts` 的面板种类加 `inspiration`；`ResearchShell.ts` 加 `toggleInspiration` 事件；`activity-rail.tsx` 加按钮；`shortcutKeysRegister.tsx`、`ResearchMenu.ts` 加 `researchToggleInspiration`；`AppShutdown.ts` 退出前多等一步；`Settings.tsx` 的会话记录加一项；文案在 `research.inspiration` 下。
-- 测试：`Inspiration.test.ts` 12 条、`InspirationToBoard.test.ts` 6 条、`InspirationPanel.test.tsx` 7 条；`ResearchSession.test.ts` 加 1 条，另有 4 处原有断言跟着改（会话记录多一项、「视图」菜单多一项）。
+- 灵感库是一整页，开在中间主区域，和文献库、白板、PDF 并列：竖栏「文献库」下面的灯泡按钮、Cmd/Ctrl+4、「视图」菜单都能打开。没做成左侧栏，窄了放不下图和出处。
+  - 宽的时候左边是筛选栏：待整理 / 已上白板 / 归档，种类，出处（文档、网页、视频、白板、AI、其他），带图的，标签树。中间是按天分组的卡片墙，按宽度排一到四列。点开一张，右边是详情。
+  - 窄了筛选栏收成「筛选」按钮，和白板分屏时排成一列，卡片照样能直接拖到白板上。
+  - 顶上的输入框平时一行，点进去展开；回车记下，Shift+回车换行。种类有想法、疑问、待办，默认想法。
+  - 搜索正文、标签、出处、原文、网址；在这一页按 Cmd/Ctrl+F 跳到搜索框。
+- 「记一笔」小窗：在哪都能叫出来，Cmd/Ctrl+Shift+K 或「视图」菜单。自动带上正在读的 PDF、笔记（连页码）或正在用的白板当出处，贴了链接就让给链接。PDF 和笔记里选中文字后，小菜单多一项「记到灵感库」，带着原文和页码打开小窗。
+- 一条灵感能带的东西：
+  - 标签：正文里打 `#`，弹出已有标签补全，灵感库里用过的和文献库里的都算。末尾的一串标签从正文拿掉，句中的只去掉 `#`；纯数字不算标签。`方法/位置编码` 这种带斜杠的是层级，筛选栏里显示成树，点上级也能筛出下级。标签颜色按名字固定在 8 种里，深浅主题都看得清。
+  - 图：贴截图、拖图片进来、点按钮选，最多 9 张，存在 `<项目文件夹>/.workbench/灵感库附件/`。卡片上是缩略图，点开看大图。
+  - 出处：项目里的 PDF、笔记、白板，网页，视频（带时间点），AI 对话，或者随手写的一句（比如「组会上王老师提的」）。可以附一段原文。
+  - 相关链接：最多 10 个。
+- 链接：
+  - 贴一个网址不进正文：第一个当出处，后面的进相关链接；正文里夹着的网址保存时也拿出来。从浏览器拖链接进来时带上网页标题。
+  - 只看网址本身认出是哪个网站：B 站、YouTube、抖音、西瓜视频、Vimeo、知乎（问题、回答、文章）、小红书、微博、X、Reddit、V2EX、Hacker News、Stack Overflow、GitHub（issue、讨论、PR）、公众号、arXiv、DOI、OpenReview。
+  - 视频链接里的 `t=` 等时间点认得出，出处那里能改，点了从那一秒开始放。
+  - 不联网取网页标题和封面。arXiv、DOI 链接旁边有「加到文献库」：打开文献库的「按编号添加」并填好编号，用户确认后才联网（沿用 2026-11-13 的例外）。
+- 卡片上：
+  - 「问 AI」把正文、原文、标签、出处整理成引用，填进 AI 窗口的输入框。
+  - 「已上白板 · 白板名」点了打开那块白板，对准当时生成的节点；节点或白板没了就提示，可以标回待整理。
+  - 待办能勾选，勾完的过了当天自动算归档；也可以手动归档。点「…」或右键可以改种类、发到白板、删除（删前问一句）。
+- 上白板：
+  - 拖到白板上就落在鼠标处；从「发到白板」选一块，就放在那块白板视野中间，并避开已有卡片。没打开的白板在后台打开。
+  - 生成一个文本节点，备注里写出处、原文、标签、链接，白板的 AI 文字版也就带上了。图片在下面排成图片节点，三张一行。网页和视频在右边生成链接节点，视频链接带上时间点。有图读不出来就整张卡都不放。落在分组框里就算进那个框。
+  - 发过去的卡片留在库里，挪到「已上白板」。白板上的节点和卡片之后各改各的，不联动。
+- 数据属于整个项目，不进哪一块白板：存在 `<项目文件夹>/.workbench/灵感库.json`，文件版本 2。版本 1 的照样读，下次保存写成 2；比 2 新的报错，不覆盖。每次改动先重读盘上的文件再改，写到临时文件后改名；内容不是我们写的样子时报错，不覆盖。退出前等没写完的落盘。
+- 灵感库页和文献库一样，重启后不自动打开。没有新增设置项，没有新增联网。
+- 这一版不做：让 AI 读灵感库、AI 整理灵感、键盘快速分拣、多选。
+- 新文件（都在 `app/src/core/research/`）：
+  - `Inspiration.ts`：数据和读写。
+  - `InspirationLinks.ts`：认链接和视频时间点，不联网。
+  - `InspirationCard.tsx`：卡片、详情、标签、出处、缩略图。
+  - `InspirationCapture.tsx`：输入框和「记一笔」小窗。
+  - `InspirationPanel.tsx`：整页。
+  - `InspirationTab.tsx`：标签页。
+  - `InspirationToBoard.ts`：上白板、回到节点。
+- 接入处：
+  - `NodeRecordMedia.ts`：存图、贴图、选图、读图、缩略图改成不限目录的通用函数，节点记录原来的函数改成调用它们；路径不许是绝对路径，也不许带 `..`。
+  - `LibraryTab.tsx`、`LibraryView.tsx`：`openLibraryTab({ addById })` 打开文献库，并弹出填好编号的「按编号添加」。`Library.ts` 加 `loadedLibraryTags`，只看已经加载的文献库，不读盘。
+  - `ReadingContext.ts` 拆出 `askAiAboutQuote`；`ReportLinks.ts` 导出 `focusCard`。
+  - `PdfAnnotationUI.tsx`、`PdfView.tsx`、`DocumentView.tsx`：选中文字的菜单加「记到灵感库」。
+  - `ResearchShell.ts` 加 `openInspiration`、`quickCapture` 两个事件，在 `ResearchSession.ts` 里处理。
+  - `shortcutKeysRegister.tsx` 加 `researchOpenInspiration`（Cmd/Ctrl+4）和 `researchQuickCapture`（Cmd/Ctrl+Shift+K）；`ResearchMenu.ts` 的「视图」菜单加这两项；`activity-rail.tsx` 加按钮。
+  - `AppShutdown.ts` 退出前多等一步。
+  - 文案在 `research.inspiration` 下，选中菜单那一项是 `research.document.selection.capture`。
+- 测试：
+  - 新增：`Inspiration.test.ts` 21 条、`InspirationLinks.test.ts` 20 条、`InspirationToBoard.test.ts` 15 条、`InspirationPanel.test.tsx` 11 条。
+  - 原有断言跟着改：`ResearchMenu.test.ts`、`native-macos-menu.test.ts`（「视图」菜单多两项）。

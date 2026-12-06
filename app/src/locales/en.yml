@@ -2987,6 +2987,7 @@ research:
       menu: Selection actions
       translate: Translate
       askAi: Ask AI
+      capture: Note as idea
       copy: Copy
     toBoard:
       action: Send to board
@@ -3260,9 +3261,12 @@ research:
       researchToggleFileManager:
         title: Files
         description: Show or hide the file panel on the left
-      researchToggleInspiration:
+      researchOpenInspiration:
         title: Idea Inbox
-        description: Show or hide the idea inbox panel on the left
+        description: Open the idea inbox page, or switch to it
+      researchQuickCapture:
+        title: Quick Note
+        description: Note an idea in a small window and stay where you are; in a PDF or a note it records the file and page you are reading
       researchToggleAlwaysOnTop:
         title: Keep Window on Top
         description: Keep this window above other windows; choose again to turn it off
@@ -3968,32 +3972,143 @@ research:
       idea: Idea
       question: Question
       todo: To-do
-    placeholder:
-      idea: What came to mind? Type a line and press Enter
-      question: What is still unclear? Type a line and press Enter
-      todo: What needs doing? Type a line and press Enter
+    status:
+      open: Inbox
+      placed: On a board
+      archived: Archived
+    sourceKinds:
+      ai: AI chat
+      other: Other
+    sourceGroups:
+      doc: Papers and notes
+      board: Boards
+      web: Web and forums
+      video: Videos
+      ai: AI chats
+      other: Other
+    sites:
+      bilibili: Bilibili video
+      bilibiliShort: Bilibili short link
+      youtube: YouTube video
+      douyin: Douyin video
+      ixigua: Ixigua video
+      vimeo: Vimeo video
+      zhihu: Zhihu
+      zhihu_question: Zhihu question
+      zhihu_answer: Zhihu answer
+      zhihu_article: Zhihu article
+      xiaohongshu: Xiaohongshu
+      weibo: Weibo
+      x: X
+      reddit: Reddit post
+      v2ex: V2EX post
+      hackerNews: Hacker News post
+      stackOverflow: Stack Overflow
+      github: GitHub
+      github_issue: GitHub issue
+      github_discussion: GitHub discussion
+      github_pull: GitHub pull request
+      wechat: WeChat article
+      arxiv: arXiv
+      doi: DOI
+      openreview: OpenReview
+      web: Web page
+    page: "p. {{n}}"
+    composer: Note an idea
+    composerPlaceholder: Jot something down… paste a link or a screenshot, type # for a tag
     add: Add
-    filterAll: All
-    empty: Nothing here yet. Drop thoughts in as they come, and drag them onto a board once they take shape
-    emptyFiltered: Nothing of this kind yet
-    placed: "On a board ({{n}})"
+    enterToSave: Enter to add, Shift+Enter for a new line
+    addImage: Add image
+    addImageHint: Add images (you can also paste a screenshot or drag images in)
+    addQuote: Add quote
+    otherSource: Write a source
+    otherSourceHint: "Write a source: a group meeting, a talk, a chat"
+    otherSourcePlaceholder: "e.g. “group meeting · Prof. Wang”, or paste a web address"
+    noClipboardImage: There is no image on the clipboard
+    videoTime: Timestamp
+    videoTimePlaceholder: "mm:ss"
+    search: Search ideas
+    searchPlaceholder: Search text, tags, sources, links
+    clearSearch: Clear search
+    filter: Filter
+    filterKinds: Kind
+    filterSources: Source
+    withImages: With images
+    clearFilter: Remove this filter
+    today: "Today · {{date}}"
+    yesterday: "Yesterday · {{date}}"
+    empty: Nothing here yet. Drop thoughts in as they come, including ones from a video or a forum thread, just paste the link. Drag them onto a board once they take shape
+    emptyFiltered: Nothing matches
+    untitled: (no text)
+    dropHint: Release to place on the board
+    linkCount: "{{n}} links"
     placedOn: "On a board · {{board}}"
+    revealPlaced: Open the board and find this card
+    nodeGone: "This card is no longer on “{{board}}”"
+    boardGone: "Can't find the board “{{board}}”"
+    filterByTag: "Only show “{{tag}}”"
+    filterBySource: Only show entries from this source
+    removeTag: "Remove tag “{{tag}}”"
+    removeSource: Remove source
+    removeImage: Remove this image
+    removeLink: Remove this link
+    playFrom: "Play from {{time}}"
+    openSource: Open
+    addToLibrary: Add to library
     more: More actions
+    openDetail: Open details
     toBoard: Send to board
-    edit: Edit
+    askAi: Ask AI
+    edit: Text
+    textPlaceholder: Write something
     changeKind: Change to…
-    unplace: Mark as not on a board yet
+    archive: Archive (set aside, but keep)
+    unarchive: Move back to inbox
+    unplace: Move back to inbox
     delete: Delete
     deleteTitle: Delete this entry?
     deleteHint: "“{{text}}” can't be recovered once deleted. Nodes already created on a board are not affected."
     markDone: Mark as done
     markUndone: Mark as not done
+    detail: Idea details
+    closeDetail: Close details
+    tags: Tags
+    addTag: Add tag
+    addTagPlaceholder: Add a tag, use / for levels
+    images: "Images ({{n}}/{{max}})"
+    pasteImageHint: You can also paste a screenshot here
+    imageViewer: Image viewer
+    previousImage: Previous image
+    nextImage: Next image
+    source: Source
+    quote: Quote
+    quotePlaceholder: "Quote: the passage selected in a PDF or copied from a forum"
+    links: Related links
+    addLink: Add link
+    addLinkPlaceholder: Paste a web address and press Enter
+    placedBoards: Boards it went to
+    createdAt: "Added {{time}}"
+    updatedAt: "edited {{time}}"
+    board:
+      source: "Source: "
+      tags: "Tags: "
+      links: "Related links:"
+      untitled: Idea
+    capture:
+      title: Quick note
+      hint: Esc to close
+      saved: Added to the idea inbox
+      open: Open idea inbox
     loadFailed: "Couldn't read the idea inbox: {{message}}"
     errors:
       corrupt: The idea inbox file (.workbench/灵感库.json in the project folder) is damaged and can't be read. To avoid overwriting it, nothing new can be added for now. Fix the file or move it away, then try again
+      newer: The idea inbox file was written by a newer version of the app and can't be read by this one. To avoid overwriting it, nothing new can be added for now. Please update the app
       missing: This entry was already deleted elsewhere
-      empty: An entry can't be empty
+      empty: "An entry can't be empty: write a line, or add an image or a link"
       noProject: Choose a project before using the idea inbox
+      tooManyImages: An entry can hold at most 9 images
+      tooManyLinks: An entry can hold at most 10 links
+      badLink: Only web addresses starting with http or https are accepted
   nodeRecord:
     float: Sticky note
     toggleFloat: "Sticky note: jot down to-dos, progress, problems and next steps"

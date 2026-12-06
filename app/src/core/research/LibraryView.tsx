@@ -19,6 +19,7 @@ import { store, tabsAtom } from "@/state";
 import { cn } from "@/utils/cn";
 import { isMac } from "@/utils/platform";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
+import { useAtomValue } from "jotai";
 import {
   ArrowDown,
   ArrowUp,
@@ -100,6 +101,7 @@ import {
   lookupPaperForImport,
   recognizePdf,
 } from "./LibraryLookup";
+import { libraryAddRequestAtom } from "./LibraryTab";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import ZoteroSyncDialog from "./ZoteroSyncDialog";
 
@@ -549,10 +551,11 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
             .join(" "),
         );
     });
-  const addById = () =>
+  const addById = (prefill = "") =>
     run(async () => {
       const input = await Dialog.input(t("library.addById"), t("library.addByIdHint"), {
         placeholder: t("library.addByIdPlaceholder"),
+        defaultValue: prefill,
       });
       if (!input?.trim()) return;
       const working = toast.loading(t("library.lookup.searching"));
@@ -579,6 +582,13 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
         });
       } else toast.success(t("library.lookup.found", { title: item.title }));
     });
+  // 灵感卡片上点「加到文献库」：文献库读出来以后弹出添加框，填好那个链接，用户确认了才去查
+  const addRequest = useAtomValue(libraryAddRequestAtom);
+  useEffect(() => {
+    if (!addRequest || !snapshot) return;
+    store.set(libraryAddRequestAtom, null);
+    addById(addRequest.input);
+  }, [addRequest, snapshot, addById]);
   const newItem = () =>
     run(async () => {
       const title = await Dialog.input(t("library.newItemTitle"), "", { placeholder: t("library.fields.title") });
@@ -655,7 +665,7 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
         />
         <ToolButton icon={Plus} label={t("library.newItem")} onClick={newItem} />
         <ToolButton icon={Upload} label={t("library.importPdf")} onClick={importPdf} />
-        <ToolButton icon={WandSparkles} label={t("library.addById")} onClick={addById} />
+        <ToolButton icon={WandSparkles} label={t("library.addById")} onClick={() => addById()} />
         {/* 放不下时这三个一起换到下一行，仍然靠右 */}
         <div className="ml-auto flex items-center gap-1">
           <Button

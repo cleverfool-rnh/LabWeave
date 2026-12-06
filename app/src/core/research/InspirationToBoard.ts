@@ -1,22 +1,39 @@
 import { Project } from "@/core/Project";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
+import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
+import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
+import { DetailsManager } from "@/core/stage/stageObject/tools/entityDetailsManager";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeTabAtom, store, tabsAtom } from "@/state";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
 import { toast } from "sonner";
+import { URI } from "vscode-uri";
 import { trackActivityBoards } from "./ActivityLog";
-import { boardName, resolveBoard, type BoardChoice } from "./BoardPicker";
+import { boardName, openBoards, resolveBoard, type BoardChoice } from "./BoardPicker";
 import { documentText } from "./DocumentTab";
-import { markInspirationPlaced, type Inspiration } from "./Inspiration";
+import {
+  clearInspirationPlaced,
+  markInspirationPlaced,
+  type Inspiration,
+  type InspirationPlacement,
+} from "./Inspiration";
+import { describeSource, urlAtTime } from "./InspirationLinks";
+import { readProjectImage } from "./NodeRecordMedia";
 import { nudgeEntitiesOutOfOverlap } from "./OverlapResolver";
 import { resolveDropTarget } from "./ResearchDrop";
 import { ResearchFolder } from "./ResearchFolder";
 
 // 和从别的程序拖一段文字进来生成的文本节点一样大：宽度定住，文字多了往下长
 const CARD_SIZE = new Vector(300, 150);
+const GAP = 24;
+const IMAGE_SIZE = 300;
+
+const text = (key: string, options?: Record<string, unknown>) =>
+  i18next.t(`inspiration.${key}`, { ns: "research", ...options, interpolation: { escapeValue: false } });
 
 /** 白板文件相对项目文件夹的路径；草稿、项目外的白板记成 "" */
 function storedBoardPath(project: Project): string {
@@ -25,17 +42,96 @@ function storedBoardPath(project: Project): string {
   return ResearchFolder.isInside(path) ? ResearchFolder.toRelative(path) : "";
 }
 
-/** 在白板上生成这张卡的文本节点，落在分组框里就算进那个框，并记下它去了哪 */
+const escapeLinkText = (value: string) => value.replace(/[[\]\\]/g, (match) => `\\${match}`);
+
+/** 节点备注：出处、原文、标签、相关链接。白板的 AI 文字版会带上备注，AI 也就看得到 */
+export function inspirationBoardNotes(item: Inspiration): string {
+  const lines: string[] = [];
+  if (item.source) {
+    const source = describeSource(item.source, text);
+    const label = [source.name, source.detail, source.time].filter(Boolean).join(" · ");
+    lines.push(`${text("board.source")}${source.href ? `[${escapeLinkText(label)}](${source.href})` : label}`);
+    if (item.source.quote) lines.push("", ...item.source.quote.split(/\r?\n/).map((line) => `> ${line}`));
+  }
+  if (item.tags.length) lines.push("", `${text("board.tags")}${item.tags.map((tag) => `#${tag}`).join(" ")}`);
+  if (item.links.length) {
+    lines.push("", text("board.links"));
+    for (const link of item.links) lines.push(`- [${escapeLinkText(link.title || link.url)}](${link.url})`);
+  }
+  return lines.join("\n").trim();
+}
+
+/** 卡片上带的网页、视频：出处在前，相关链接在后 */
+function webLinks(item: Inspiration): { title: string; url: string }[] {
+  const links: { title: string; url: string }[] = [];
+  const source = item.source;
+  if (source && (source.kind === "web" || source.kind === "video") && source.ref) {
+    const described = describeSource(source, text);
+    links.push({ title: source.title || described.name, url: urlAtTime(source.ref, source.time) });
+  }
+  for (const link of item.links) if (!links.some((other) => other.url === link.url)) links.push(link);
+  return links;
+}
+
+/**
+ * 在白板上生成这张卡：文字节点；有图的在它下面排开图片节点；有链接的在右边生成链接节点。
+ * 落在分组框里就算进那个框，并记下它去了哪
+ */
 async function placeCard(root: string, item: Inspiration, project: Project, topLeft: Vector, nudge: boolean) {
+  // 先把图都读出来，读不了就整张卡都不放，免得放了一半
+  const images = await Promise.all(item.images.map((image) => readProjectImage(root, image.path)));
+  const notes = inspirationBoardNotes(item);
   const node = new TextNode(project, {
-    text: item.text,
+    text: item.text || item.source?.title || item.links[0]?.title || item.links[0]?.url || text("board.untitled"),
+    details: notes ? DetailsManager.markdownToDetails(notes) : [],
     collisionBox: new CollisionBox([new Rectangle(topLeft, CARD_SIZE)]),
     sizeAdjust: "manual",
   });
   project.stageManager.add(node);
-  if (nudge) nudgeEntitiesOutOfOverlap(project, [node]);
+  const added: Entity[] = [node];
+  const textBox = node.collisionBox.getRectangle();
+
+  // 图片三张一行排在文字下面
+  let rowTop = textBox.location.y + Math.max(textBox.size.y, CARD_SIZE.y) + GAP;
+  for (let start = 0; start < images.length; start += 3) {
+    let left = textBox.location.x;
+    let rowHeight = 0;
+    for (const image of images.slice(start, start + 3)) {
+      const scale = Math.min(1, IMAGE_SIZE / Math.max(image.width, image.height));
+      const size = new Vector(image.width * scale, image.height * scale);
+      const imageNode = new ImageNode(project, {
+        attachmentId: project.addAttachment(new Blob([new Uint8Array(image.bytes)], { type: image.type })),
+        collisionBox: new CollisionBox([new Rectangle(new Vector(left, rowTop), size)]),
+        scale,
+      });
+      project.stageManager.add(imageNode);
+      added.push(imageNode);
+      left += size.x + GAP;
+      rowHeight = Math.max(rowHeight, size.y);
+    }
+    rowTop += rowHeight + GAP;
+  }
+
+  let linkTop = textBox.location.y;
+  for (const link of webLinks(item)) {
+    const urlNode = new UrlNode(project, {
+      title: link.title || link.url,
+      url: link.url,
+      collisionBox: new CollisionBox([
+        new Rectangle(
+          new Vector(textBox.location.x + textBox.size.x + GAP, linkTop),
+          new Vector(UrlNode.width, UrlNode.height),
+        ),
+      ]),
+    });
+    project.stageManager.add(urlNode);
+    added.push(urlNode);
+    linkTop += UrlNode.height + GAP;
+  }
+
+  if (nudge) nudgeEntitiesOutOfOverlap(project, added);
   const section = project.sectionMethods.getSectionsByInnerLocation(node.geometryCenter)[0];
-  if (section) project.stageManager.goInSection([node], section);
+  if (section) project.stageManager.goInSection(added, section);
   // 只有 recordStep 会把工程标成未保存，自动保存才会存它
   project.historyManager.recordStep();
   await markInspirationPlaced(root, item.id, {
@@ -80,4 +176,35 @@ export async function dropInspirationAtClientPoint(
   if (store.get(activeTabAtom) !== project) TabWorkspace.focus(project.id);
   await placeCard(root, item, project, worldPos, false);
   return true;
+}
+
+/**
+ * 「已上白板」里点白板名：打开那块白板，对准当时生成的节点。
+ * 节点已经被删了就提示一句，可以把卡片标回待整理。
+ */
+export async function revealPlacedInspiration(
+  root: string,
+  item: Inspiration,
+  placement: InspirationPlacement,
+): Promise<void> {
+  let project: Project | undefined;
+  if (placement.path) {
+    const { onOpenFile } = await import("@/core/service/GlobalMenu");
+    project = await onOpenFile(URI.file(ResearchFolder.toAbsolute(placement.path)), "Inspiration");
+  } else {
+    // 还没存过的草稿只能在开着的白板里找
+    project = openBoards().find((board) =>
+      board.stageManager.getEntities().some((entity) => entity.uuid === placement.nodeId),
+    );
+    if (project) TabWorkspace.focus(project.id);
+  }
+  const found = project?.stageManager.getEntities().some((entity) => entity.uuid === placement.nodeId);
+  if (!project || !found) {
+    toast.warning(text(project ? "nodeGone" : "boardGone", { board: placement.board }), {
+      action: { label: text("unplace"), onClick: () => void clearInspirationPlaced(root, item.id) },
+    });
+    return;
+  }
+  const { focusCard } = await import("./ReportLinks");
+  await focusCard(project, placement.nodeId);
 }

@@ -1,369 +1,529 @@
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Textarea } from "@/components/ui/textarea";
 import { Settings } from "@/core/service/Settings";
-import { createSubWindow } from "@/core/subWindowOpen";
-import { TabWorkspace } from "@/core/TabWorkspace";
-import { store, tabsAtom } from "@/state";
+import { isMac } from "@/utils/platform";
 import { cn } from "@/utils/cn";
-import { Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  HelpCircle,
-  Lightbulb,
-  ListTodo,
-  MoreHorizontal,
-  Pencil,
-  Shapes,
-  Trash2,
-  Undo2,
-} from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Archive, Images, Inbox, LayoutDashboard, ListFilter, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
-import { BoardSubMenu } from "./BoardMenu";
 import {
-  addInspiration,
-  clearInspirationPlaced,
-  INSPIRATION_CHANGED_EVENT,
+  hasTag,
   INSPIRATION_KINDS,
-  loadInspirations,
-  removeInspiration,
-  updateInspiration,
+  inspirationSearchText,
+  inspirationStatus,
+  tagPrefixes,
   type Inspiration,
   type InspirationKind,
+  type InspirationSource,
+  type InspirationStatus,
 } from "./Inspiration";
-import { dropInspirationAtClientPoint, sendInspirationToBoard } from "./InspirationToBoard";
-import { ResearchFolder } from "./ResearchFolder";
-import { isTabVisibleInWorkspace, markResearchPanelTab } from "./ResearchSession";
-import { hidePeekForDrag } from "./SidePanels";
+import {
+  InspirationCardView,
+  InspirationDetail,
+  KIND_ICONS,
+  KIND_TEXT,
+  showInspirationError,
+  SourceIcon,
+  tagStyle,
+  TagChip,
+  useInspirations,
+  useInspirationText,
+  useProjectRoot,
+  type Translate,
+} from "./InspirationCard";
+import { InspirationComposer } from "./InspirationCapture";
+import { describeLink, describeSource } from "./InspirationLinks";
+import { dropInspirationAtClientPoint } from "./InspirationToBoard";
+import { loadedLibraryTags } from "./Library";
 
 /*
- * 灵感库面板：左侧栏里的一页卡片。顶上敲一句回车就记下，卡片可以改、勾、删，
- * 想清楚了就拖到白板上，或者从菜单发到某一块白板。发过去的卡片留在库里，收在「已上白板」下面。
+ * 灵感库页：开在中间主区域，和文献库、白板、PDF 并列。
+ * 宽的时候左边是筛选栏，中间是按天分组的卡片墙，点开一张右边是详情；
+ * 窗口窄了筛选栏收成按钮，卡片变成两列；和白板分屏时一列，卡片可以直接拖到白板上。
  */
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+const STATUSES: { status: InspirationStatus; icon: typeof Inbox }[] = [
+  { status: "open", icon: Inbox },
+  { status: "placed", icon: LayoutDashboard },
+  { status: "archived", icon: Archive },
+];
 
-function useInspirationText(): Translate {
-  const { t } = useTranslation("research");
-  return useCallback(
-    (key, options) => t(`inspiration.${key}`, { ...options, interpolation: { escapeValue: false } }),
-    [t],
-  );
+type SourceGroup = "doc" | "board" | "web" | "video" | "ai" | "other";
+const SOURCE_GROUPS: SourceGroup[] = ["doc", "web", "video", "board", "ai", "other"];
+
+function sourceGroup(source: InspirationSource | undefined): SourceGroup | undefined {
+  if (!source) return undefined;
+  return source.kind === "pdf" || source.kind === "markdown" ? "doc" : source.kind;
 }
 
-/** 错误代码换成给人看的话：inspiration.xxx 有专门的文案，别的原样给 */
-export function inspirationErrorText(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  const key = /^inspiration\.(\w+)$/.exec(message)?.[1];
-  return key && i18next.exists(`inspiration.errors.${key}`, { ns: "research" })
-    ? i18next.t(`inspiration.errors.${key}`, { ns: "research" })
-    : message;
+/** 「这个视频里记过的全部」：同一个视频不管从第几秒开始都算一个出处 */
+function sourceKey(source: InspirationSource): string {
+  if (source.kind === "web" || source.kind === "video") {
+    const info = describeLink(source.ref);
+    if (info && info.site !== "web" && info.detail) return `${info.site}:${info.detail}`;
+    return source.ref.split("#")[0];
+  }
+  return `${source.kind}:${source.ref || source.title}`;
 }
 
-const showError = (error: unknown) => void toast.error(inspirationErrorText(error));
-
-const KIND_ICONS = { idea: Lightbulb, question: HelpCircle, todo: ListTodo } as const;
-const KIND_TONES: Record<InspirationKind, string> = {
-  idea: "text-amber-500",
-  question: "text-sky-500",
-  todo: "text-emerald-500",
-};
-
-function useProjectRoot() {
-  const [root, setRoot] = useState(() => ResearchFolder.getRoot());
-  useEffect(() => Settings.watch("researchFolderPath", () => setRoot(ResearchFolder.getRoot())), []);
-  return root;
+interface Filters {
+  status: InspirationStatus;
+  kind: InspirationKind | null;
+  group: SourceGroup | null;
+  source: { key: string; label: string } | null;
+  tags: string[];
+  images: boolean;
 }
 
-/** 读这个项目的灵感库；这里或别处改了、切回窗口时重读 */
-function useInspirations(root: string) {
-  const [items, setItems] = useState<Inspiration[] | null>(null);
-  const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  const reload = useCallback(() => setRefresh((value) => value + 1), []);
-  useEffect(() => {
-    let stopped = false;
-    loadInspirations(root).then(
-      (value) => {
-        if (stopped) return;
-        setItems(value);
-        setError("");
-      },
-      (cause: unknown) => {
-        if (stopped) return;
-        setItems(null);
-        setError(inspirationErrorText(cause));
-      },
-    );
-    return () => {
-      stopped = true;
-    };
-  }, [root, refresh]);
-  useEffect(() => {
-    const changed = (event: Event) => {
-      const detail = (event as CustomEvent<{ root?: string }>).detail;
-      if (!detail?.root || detail.root === root) reload();
-    };
-    window.addEventListener(INSPIRATION_CHANGED_EVENT, changed);
-    window.addEventListener("focus", reload);
-    return () => {
-      window.removeEventListener(INSPIRATION_CHANGED_EVENT, changed);
-      window.removeEventListener("focus", reload);
-    };
-  }, [root, reload]);
-  return { items, error };
-}
+const NO_FILTERS: Filters = { status: "open", kind: null, group: null, source: null, tags: [], images: false };
 
-function shortDate(iso: string): string {
+function dayLabel(iso: string, t: Translate): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? ""
-    : date.toLocaleDateString(i18next.language, { month: "numeric", day: "numeric" });
+  if (Number.isNaN(date.getTime())) return "";
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const short = date.toLocaleDateString(i18next.language, {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() !== today.getFullYear() && { year: "numeric" }),
+  });
+  if (date.toDateString() === today.toDateString()) return t("today", { date: short });
+  if (date.toDateString() === yesterday.toDateString()) return t("yesterday", { date: short });
+  return `${short} · ${date.toLocaleDateString(i18next.language, { weekday: "short" })}`;
 }
 
-/** 卡片上原位改字：回车或点别处存，Esc 不存。onFinish 拿到 null 表示不存 */
-function CardEditor({
-  initial,
-  label,
-  onFinish,
-}: {
-  initial: string;
-  label: string;
-  onFinish: (text: string | null) => void;
-}) {
-  const [draft, setDraft] = useState(initial);
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    field.current?.focus();
-    field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
-  }, []);
+/** 卡片大概多高，用来往最短的一列里放（不用真去量） */
+function estimateHeight(item: Inspiration, compact: boolean): number {
+  const body = item.text.split(/\r?\n/).slice(1).join(" ");
   return (
-    <Textarea
-      ref={field}
-      value={draft}
-      aria-label={label}
-      className="min-h-7 flex-1 resize-none px-1.5 py-0.5 text-[13px] select-text md:text-[13px]"
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => onFinish(draft)}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === "Enter" && !event.shiftKey) {
-          event.preventDefault();
-          onFinish(draft);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          onFinish(null);
-        }
-      }}
-    />
+    56 +
+    Math.min(3, Math.ceil(body.length / 28)) * 18 +
+    (item.images.length ? (compact ? 56 : 140) : 0) +
+    (item.source ? 32 : 0) +
+    (item.source?.quote ? 52 : 0) +
+    (item.tags.length || item.links.length ? 28 : 0)
   );
 }
 
-function Card({
-  item,
-  root,
-  editing,
-  onEdit,
-  onPointerDown,
+/** 一天的卡片从左到右放进最短的一列，读起来时间顺序不乱 */
+function masonry(items: Inspiration[], columns: number, compact: boolean): Inspiration[][] {
+  const lanes: Inspiration[][] = Array.from({ length: columns }, () => []);
+  const heights = new Array<number>(columns).fill(0);
+  for (const item of items) {
+    const lane = heights.indexOf(Math.min(...heights));
+    lanes[lane].push(item);
+    heights[lane] += estimateHeight(item, compact) + 12;
+  }
+  return lanes;
+}
+
+function FilterRow({
+  active,
+  count,
+  onClick,
+  children,
+  indent,
 }: {
-  item: Inspiration;
-  root: string;
-  editing: boolean;
-  onEdit: (id: string) => void;
-  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>, item: Inspiration) => void;
+  active: boolean;
+  count: number;
+  onClick: () => void;
+  children: ReactNode;
+  indent?: boolean;
 }) {
-  const t = useInspirationText();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const startingEdit = useRef(false);
-  const finished = useRef(false);
-  const Icon = KIND_ICONS[item.kind];
-  const placed = item.placed.at(-1);
-
-  const finishEdit = (draft: string | null) => {
-    // 回车收起输入框时它还会再失焦一次，只认第一次
-    if (finished.current) return;
-    finished.current = true;
-    onEdit("");
-    const text = draft?.trim();
-    if (text && text !== item.text) void updateInspiration(root, item.id, { text }).catch(showError);
-  };
-  const startEdit = () => {
-    finished.current = false;
-    onEdit(item.id);
-  };
-  const remove = async () => {
-    const confirmed = await Dialog.confirm(t("deleteTitle"), t("deleteHint", { text: item.text.slice(0, 80) }), {
-      destructive: true,
-    });
-    if (confirmed) await removeInspiration(root, item.id);
-  };
-
   return (
-    <div
+    <button
+      type="button"
+      aria-pressed={active}
       className={cn(
-        "group bg-card hover:border-foreground/25 rounded-[8px] border px-2 py-1.5 text-[13px] select-none",
-        !editing && "cursor-grab",
-        item.done && "opacity-60",
+        "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[6px] px-2 text-left text-[13px]",
+        active ? "bg-accent font-semibold" : "hover:bg-accent/60",
+        indent && "pl-6",
       )}
-      onPointerDown={editing ? undefined : (event) => onPointerDown(event, item)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        setMenuOpen(true);
-      }}
+      onClick={onClick}
     >
-      <div className="flex items-start gap-1.5">
-        {item.kind === "todo" ? (
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={item.done}
-            aria-label={t(item.done ? "markUndone" : "markDone")}
-            title={t(item.done ? "markUndone" : "markDone")}
-            className={cn(
-              "mt-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border",
-              item.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-emerald-500/70",
-            )}
-            onClick={() => void updateInspiration(root, item.id, { done: !item.done }).catch(showError)}
+      {children}
+      <span className="text-muted-foreground ml-auto shrink-0 text-[12px] font-normal tabular-nums">{count}</span>
+    </button>
+  );
+}
+
+interface Counts {
+  status: Record<InspirationStatus, number>;
+  kind: Record<InspirationKind, number>;
+  group: Record<SourceGroup, number>;
+  images: number;
+  tags: { tag: string; count: number; children: { tag: string; count: number }[] }[];
+}
+
+function countItems(searched: Inspiration[], inStatus: Inspiration[]): Counts {
+  const status = { open: 0, placed: 0, archived: 0 };
+  for (const item of searched) status[inspirationStatus(item)]++;
+  const kind = { idea: 0, question: 0, todo: 0 };
+  const group = { doc: 0, board: 0, web: 0, video: 0, ai: 0, other: 0 };
+  const tagCounts = new Map<string, number>();
+  let images = 0;
+  for (const item of inStatus) {
+    kind[item.kind]++;
+    const owned = sourceGroup(item.source);
+    if (owned) group[owned]++;
+    if (item.images.length) images++;
+    // 标签树上父级的数是子级加起来的条数（一张卡只算一次）
+    for (const prefix of new Set(item.tags.flatMap((tag) => tagPrefixes(tag))))
+      tagCounts.set(prefix, (tagCounts.get(prefix) ?? 0) + 1);
+  }
+  const byCount = (a: { tag: string; count: number }, b: { tag: string; count: number }) =>
+    b.count - a.count || a.tag.localeCompare(b.tag);
+  const tags = [...tagCounts]
+    .filter(([tag]) => !tag.includes("/"))
+    .map(([tag, count]) => ({
+      tag,
+      count,
+      children: [...tagCounts]
+        .filter(([child]) => child.startsWith(`${tag}/`) && !child.slice(tag.length + 1).includes("/"))
+        .map(([child, childCount]) => ({ tag: child, count: childCount }))
+        .sort(byCount),
+    }))
+    .sort(byCount);
+  return { status, kind, group, images, tags };
+}
+
+function FilterColumn({
+  filters,
+  counts,
+  onChange,
+  t,
+}: {
+  filters: Filters;
+  counts: Counts;
+  onChange: (change: Partial<Filters>) => void;
+  t: Translate;
+}) {
+  const toggleTag = (tag: string) =>
+    onChange({ tags: filters.tags.includes(tag) ? filters.tags.filter((own) => own !== tag) : [...filters.tags, tag] });
+  return (
+    <aside className="bg-sidebar flex min-h-0 w-[212px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r px-2.5 pt-3 pb-4">
+      {STATUSES.map(({ status, icon: Icon }) => (
+        <FilterRow
+          key={status}
+          active={filters.status === status}
+          count={counts.status[status]}
+          onClick={() => onChange({ status })}
+        >
+          <Icon className="text-muted-foreground size-3.5 shrink-0" />
+          {t(`status.${status}`)}
+        </FilterRow>
+      ))}
+      <h4 className="text-muted-foreground mx-2 mt-3.5 mb-0.5 text-[12px] font-semibold">{t("filterKinds")}</h4>
+      {INSPIRATION_KINDS.map((kind) => {
+        const Icon = KIND_ICONS[kind];
+        return (
+          <FilterRow
+            key={kind}
+            active={filters.kind === kind}
+            count={counts.kind[kind]}
+            onClick={() => onChange({ kind: filters.kind === kind ? null : kind })}
           >
-            {item.done && <Check className="size-3" />}
-          </button>
-        ) : (
-          <Icon className={cn("mt-0.5 size-4 shrink-0", KIND_TONES[item.kind])} aria-label={t(`kinds.${item.kind}`)} />
-        )}
-        {editing ? (
-          <CardEditor initial={item.text} label={t("edit")} onFinish={finishEdit} />
-        ) : (
-          <p
-            className={cn("min-w-0 flex-1 break-words whitespace-pre-wrap", item.done && "line-through")}
-            onDoubleClick={startEdit}
+            <Icon className={cn("size-3.5 shrink-0", KIND_TEXT[kind])} />
+            {t(`kinds.${kind}`)}
+          </FilterRow>
+        );
+      })}
+      <h4 className="text-muted-foreground mx-2 mt-3.5 mb-0.5 text-[12px] font-semibold">{t("filterSources")}</h4>
+      {SOURCE_GROUPS.filter((group) => counts.group[group] > 0 || filters.group === group).map((group) => (
+        <FilterRow
+          key={group}
+          active={filters.group === group}
+          count={counts.group[group]}
+          onClick={() => onChange({ group: filters.group === group ? null : group, source: null })}
+        >
+          <SourceIcon
+            source={{ kind: group === "doc" ? "pdf" : group, ref: "", title: "" }}
+            className="text-muted-foreground"
+          />
+          {t(`sourceGroups.${group}`)}
+        </FilterRow>
+      ))}
+      {(counts.images > 0 || filters.images) && (
+        <FilterRow active={filters.images} count={counts.images} onClick={() => onChange({ images: !filters.images })}>
+          <Images className="text-muted-foreground size-3.5 shrink-0" />
+          {t("withImages")}
+        </FilterRow>
+      )}
+      {counts.tags.length > 0 && (
+        <>
+          <h4 className="text-muted-foreground mx-2 mt-3.5 mb-0.5 text-[12px] font-semibold">{t("tags")}</h4>
+          {counts.tags.map((node) => (
+            <div key={node.tag}>
+              <FilterRow
+                active={filters.tags.includes(node.tag)}
+                count={node.count}
+                onClick={() => toggleTag(node.tag)}
+              >
+                <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: tagStyle(node.tag).dot }} />
+                <span className="truncate">{node.tag}</span>
+              </FilterRow>
+              {node.children.map((child) => (
+                <FilterRow
+                  key={child.tag}
+                  indent
+                  active={filters.tags.includes(child.tag)}
+                  count={child.count}
+                  onClick={() => toggleTag(child.tag)}
+                >
+                  <span className="truncate">{child.tag.slice(node.tag.length + 1)}</span>
+                </FilterRow>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
+    </aside>
+  );
+}
+
+/** 窄的时候筛选栏收成一个按钮 */
+function FilterMenu({
+  filters,
+  counts,
+  onChange,
+  t,
+}: {
+  filters: Filters;
+  counts: Counts;
+  onChange: (change: Partial<Filters>) => void;
+  t: Translate;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-[12px]">
+          <ListFilter />
+          {t("filter")}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-[70vh] min-w-52 overflow-y-auto">
+        <DropdownMenuLabel>{t("filterKinds")}</DropdownMenuLabel>
+        {INSPIRATION_KINDS.map((kind) => (
+          <DropdownMenuCheckboxItem
+            key={kind}
+            checked={filters.kind === kind}
+            onSelect={(event) => event.preventDefault()}
+            onCheckedChange={(checked) => onChange({ kind: checked ? kind : null })}
           >
-            {item.text}
-          </p>
-        )}
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t("more")}
-              className="text-muted-foreground size-5 shrink-0 rounded-[4px] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [&_svg]:size-3.5"
-            >
-              <MoreHorizontal />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            className="min-w-44"
-            // 选了「编辑」以后焦点要进输入框；让菜单把焦点还给按钮的话，输入框当场失焦，等于立刻结束编辑
-            onCloseAutoFocus={(event) => {
-              if (!startingEdit.current) return;
-              startingEdit.current = false;
-              event.preventDefault();
-            }}
+            {t(`kinds.${kind}`)}
+            <span className="text-muted-foreground ml-auto pl-4 text-[12px]">{counts.kind[kind]}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{t("filterSources")}</DropdownMenuLabel>
+        {SOURCE_GROUPS.filter((group) => counts.group[group] > 0 || filters.group === group).map((group) => (
+          <DropdownMenuCheckboxItem
+            key={group}
+            checked={filters.group === group}
+            onSelect={(event) => event.preventDefault()}
+            onCheckedChange={(checked) => onChange({ group: checked ? group : null, source: null })}
           >
-            <BoardSubMenu
-              label={t("toBoard")}
-              onPick={(board) => void sendInspirationToBoard(root, item, board).catch(showError)}
-            />
-            <DropdownMenuItem
-              onSelect={() => {
-                startingEdit.current = true;
-                startEdit();
-              }}
-            >
-              <Pencil />
-              {t("edit")}
-            </DropdownMenuItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <Shapes />
-                {t("changeKind")}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup
-                  value={item.kind}
-                  onValueChange={(kind) =>
-                    void updateInspiration(root, item.id, { kind: kind as InspirationKind }).catch(showError)
+            {t(`sourceGroups.${group}`)}
+            <span className="text-muted-foreground ml-auto pl-4 text-[12px]">{counts.group[group]}</span>
+          </DropdownMenuCheckboxItem>
+        ))}
+        <DropdownMenuCheckboxItem
+          checked={filters.images}
+          onSelect={(event) => event.preventDefault()}
+          onCheckedChange={(checked) => onChange({ images: checked })}
+        >
+          {t("withImages")}
+          <span className="text-muted-foreground ml-auto pl-4 text-[12px]">{counts.images}</span>
+        </DropdownMenuCheckboxItem>
+        {counts.tags.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t("tags")}</DropdownMenuLabel>
+            {counts.tags
+              .flatMap((node) => [node, ...node.children])
+              .map((node) => (
+                <DropdownMenuCheckboxItem
+                  key={node.tag}
+                  checked={filters.tags.includes(node.tag)}
+                  onSelect={(event) => event.preventDefault()}
+                  onCheckedChange={(checked) =>
+                    onChange({
+                      tags: checked ? [...filters.tags, node.tag] : filters.tags.filter((own) => own !== node.tag),
+                    })
                   }
                 >
-                  {INSPIRATION_KINDS.map((kind) => (
-                    <DropdownMenuRadioItem key={kind} value={kind}>
-                      {t(`kinds.${kind}`)}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            {placed && (
-              <DropdownMenuItem onSelect={() => void clearInspirationPlaced(root, item.id).catch(showError)}>
-                <Undo2 />
-                {t("unplace")}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => void remove().catch(showError)}>
-              <Trash2 />
-              {t("delete")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <div className="text-muted-foreground mt-1 flex min-w-0 gap-1.5 pl-[22px] text-[11px]">
-        <span className="shrink-0">{t(`kinds.${item.kind}`)}</span>
-        <span className="shrink-0">{shortDate(item.createdAt)}</span>
-        {placed && <span className="min-w-0 truncate">{t("placedOn", { board: placed.board })}</span>}
-      </div>
+                  <span className={cn(node.tag.includes("/") && "pl-3")}>{node.tag.split("/").at(-1)}</span>
+                  <span className="text-muted-foreground ml-auto pl-4 text-[12px]">{node.count}</span>
+                </DropdownMenuCheckboxItem>
+              ))}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** 当前生效的筛选条件，一个个可以点掉 */
+function ActiveFilters({
+  filters,
+  onChange,
+  showKindAndSource,
+  t,
+}: {
+  filters: Filters;
+  onChange: (change: Partial<Filters>) => void;
+  showKindAndSource: boolean;
+  t: Translate;
+}) {
+  const chips: { key: string; label: ReactNode; clear: () => void }[] = [];
+  if (showKindAndSource && filters.kind)
+    chips.push({ key: "kind", label: t(`kinds.${filters.kind}`), clear: () => onChange({ kind: null }) });
+  if (showKindAndSource && filters.group)
+    chips.push({ key: "group", label: t(`sourceGroups.${filters.group}`), clear: () => onChange({ group: null }) });
+  if (filters.source)
+    chips.push({ key: "source", label: filters.source.label, clear: () => onChange({ source: null }) });
+  if (showKindAndSource && filters.images)
+    chips.push({ key: "images", label: t("withImages"), clear: () => onChange({ images: false }) });
+  if (!chips.length && !filters.tags.length) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
+      {chips.map((chip) => (
+        <span
+          key={chip.key}
+          className="bg-accent inline-flex h-5 max-w-60 items-center gap-1 rounded-[4px] px-1.5 text-[12px]"
+        >
+          <span className="truncate">{chip.label}</span>
+          <button
+            type="button"
+            aria-label={t("clearFilter")}
+            className="cursor-pointer opacity-60 hover:opacity-100"
+            onClick={chip.clear}
+          >
+            <X className="size-3" />
+          </button>
+        </span>
+      ))}
+      {filters.tags.map((tag) => (
+        <TagChip
+          key={tag}
+          tag={tag}
+          active
+          onRemove={() => onChange({ tags: filters.tags.filter((own) => own !== tag) })}
+        />
+      ))}
     </div>
   );
 }
 
-export default function InspirationPanel() {
+export default function InspirationPage() {
   const t = useInspirationText();
   const root = useProjectRoot();
   const { items, error } = useInspirations(root);
-  const [kind, setKind] = useState<InspirationKind>("idea");
-  const [draft, setDraft] = useState("");
-  const [filter, setFilter] = useState<InspirationKind | "all">("all");
-  const [showPlaced, setShowPlaced] = useState(false);
-  const [editing, setEditing] = useState("");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("");
+  const [width, setWidth] = useState(1200);
   const [drag, setDrag] = useState<{ item: Inspiration; x: number; y: number } | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
 
-  const submit = () => {
-    const text = draft.trim();
-    if (!text) return;
-    setDraft("");
-    addInspiration(root, { kind, text }).catch((cause: unknown) => {
-      // 没记成：把字还给输入框，免得白敲
-      setDraft((current) => current || text);
-      showError(cause);
-    });
+  useEffect(() => {
+    const element = page.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [root]);
+
+  // 在灵感库页里按 Ctrl/Cmd+F 跳到搜索框；Esc 关掉详情
+  useEffect(() => {
+    const element = page.current;
+    if (!element) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        (isMac ? event.metaKey : event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        search.current?.focus();
+        search.current?.select();
+      }
+    };
+    element.addEventListener("keydown", onKey, true);
+    return () => element.removeEventListener("keydown", onKey, true);
+  }, [root]);
+
+  const all = useMemo(() => items ?? [], [items]);
+  const knownTags = useMemo(
+    () => [...new Set([...all.flatMap((item) => item.tags), ...loadedLibraryTags(Settings.literatureLibraryPath)])],
+    [all],
+  );
+  const needle = query.trim().toLowerCase();
+  const searched = useMemo(
+    () => (needle ? all.filter((item) => inspirationSearchText(item).includes(needle)) : all),
+    [all, needle],
+  );
+  const inStatus = useMemo(
+    () => searched.filter((item) => inspirationStatus(item) === filters.status),
+    [searched, filters.status],
+  );
+  const counts = useMemo(() => countItems(searched, inStatus), [searched, inStatus]);
+  const shown = useMemo(
+    () =>
+      inStatus
+        .filter(
+          (item) =>
+            (!filters.kind || item.kind === filters.kind) &&
+            (!filters.group || sourceGroup(item.source) === filters.group) &&
+            (!filters.source || (item.source && sourceKey(item.source) === filters.source.key)) &&
+            filters.tags.every((tag) => hasTag(item, tag)) &&
+            (!filters.images || item.images.length > 0),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [inStatus, filters],
+  );
+  const detail = selected ? all.find((item) => item.id === selected) : undefined;
+
+  const wide = width >= 1000;
+  const compact = width < 600;
+  const detailDocked = wide && !!detail;
+  const wallWidth = width - (wide ? 212 : 0) - (detailDocked ? 360 : 0) - (compact ? 20 : 40);
+  const columns = Math.max(1, Math.min(4, Math.floor((wallWidth + 12) / (260 + 12))));
+
+  const groups = useMemo(() => {
+    const days: { label: string; items: Inspiration[] }[] = [];
+    for (const item of shown) {
+      const label = dayLabel(item.createdAt, t);
+      if (days.at(-1)?.label === label) days.at(-1)!.items.push(item);
+      else days.push({ label, items: [item] });
+    }
+    return days;
+  }, [shown, t]);
+
+  const change = (next: Partial<Filters>) => setFilters((current) => ({ ...current, ...next }));
+  const toggleTag = (tag: string) =>
+    change({ tags: filters.tags.includes(tag) ? filters.tags.filter((own) => own !== tag) : [...filters.tags, tag] });
+  const filterBySource = (source: InspirationSource) => {
+    const summary = describeSource(source, t);
+    change({ source: { key: sourceKey(source), label: summary.name }, group: null });
   };
 
   // 用指针事件拖：Windows 上原生的拖放目标会吃掉 HTML5 的拖拽事件
   const onCardPointerDown = (event: ReactPointerEvent<HTMLDivElement>, item: Inspiration) => {
     if (event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest("button, textarea, [role='menu']")) return;
+    if (event.target instanceof Element && event.target.closest("button, a, input, textarea, [role='menu']")) return;
     const card = event.currentTarget;
     const pointerId = event.pointerId;
     const startX = event.clientX;
@@ -375,8 +535,6 @@ export default function InspirationPanel() {
         if (Math.hypot(move.clientX - startX, move.clientY - startY) < 5) return;
         dragging = true;
         card.setPointerCapture(pointerId);
-        const edge = rootRef.current?.closest<HTMLElement>("[data-pg-side-panel]")?.dataset.pgSidePanel;
-        if (edge === "left" || edge === "right") hidePeekForDrag(edge);
       }
       setDrag({ item, x: move.clientX, y: move.clientY });
     };
@@ -387,9 +545,9 @@ export default function InspirationPanel() {
       window.removeEventListener("keydown", onKeyDown, true);
       setDrag(null);
       if (!dragging || !drop) return;
-      const panel =
-        rootRef.current?.closest<HTMLElement>("[data-pg-side-panel], [data-pg-tab-group-id]") ?? rootRef.current;
-      const rect = panel?.getBoundingClientRect();
+      // 拖完了浏览器还会补一个 click，别让它把这张卡选上
+      card.addEventListener("click", (click) => click.stopPropagation(), { capture: true, once: true });
+      const rect = page.current?.getBoundingClientRect();
       if (
         rect &&
         drop.clientX >= rect.left &&
@@ -398,7 +556,7 @@ export default function InspirationPanel() {
         drop.clientY <= rect.bottom
       )
         return;
-      void dropInspirationAtClientPoint(root, item, drop.clientX, drop.clientY).catch(showError);
+      void dropInspirationAtClientPoint(root, item, drop.clientX, drop.clientY).catch(showInspirationError);
     };
     const onUp = (up: PointerEvent) => {
       if (up.pointerId === pointerId) finish(up);
@@ -420,161 +578,165 @@ export default function InspirationPanel() {
   };
 
   if (!root) {
-    return <p className="text-muted-foreground p-4 text-sm">{t("noProject")}</p>;
+    return (
+      <div className="bg-background flex h-full items-center justify-center p-8 pt-9">
+        <p className="text-muted-foreground text-sm">{t("noProject")}</p>
+      </div>
+    );
   }
 
-  const all = items ?? [];
-  const waiting = all.filter((item) => item.placed.length === 0);
-  const matches = (item: Inspiration) => filter === "all" || item.kind === filter;
-  const shown = waiting.filter(matches);
-  const placed = all.filter((item) => item.placed.length > 0 && matches(item));
-  const renderCard = (item: Inspiration) => (
-    <Card
-      key={item.id}
-      item={item}
-      root={root}
-      editing={editing === item.id}
-      onEdit={setEditing}
-      onPointerDown={onCardPointerDown}
-    />
+  const statusTabs = (
+    <div className="flex items-center gap-0.5">
+      {STATUSES.map(({ status }) => (
+        <button
+          key={status}
+          type="button"
+          aria-pressed={filters.status === status}
+          className={cn(
+            "h-6 cursor-pointer rounded-[5px] px-2 text-[12px] whitespace-nowrap",
+            filters.status === status
+              ? "bg-accent text-foreground font-semibold"
+              : "text-muted-foreground hover:bg-accent/60",
+          )}
+          onClick={() => change({ status })}
+        >
+          {t(`status.${status}`)} <span className="font-normal tabular-nums">{counts.status[status]}</span>
+        </button>
+      ))}
+    </div>
   );
 
   return (
-    <div ref={rootRef} className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex shrink-0 flex-col gap-1.5 border-b p-2">
-        <Textarea
-          value={draft}
-          placeholder={t(`placeholder.${kind}`)}
-          aria-label={t("title")}
-          className="max-h-40 min-h-9 resize-none px-2 py-1.5 text-[13px] md:text-[13px]"
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            submit();
-          }}
-        />
-        <div className="flex items-center gap-1">
-          {INSPIRATION_KINDS.map((option) => {
-            const Icon = KIND_ICONS[option];
-            return (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={kind === option}
-                className={cn(
-                  "flex h-6 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-[12px]",
-                  kind === option ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60",
-                )}
-                onClick={() => setKind(option)}
-              >
-                <Icon className={cn("size-3.5", KIND_TONES[option])} />
-                {t(`kinds.${option}`)}
-              </button>
-            );
-          })}
-          <Button
-            size="sm"
-            className="ml-auto h-6 rounded-[6px] px-2 text-[12px]"
-            disabled={!draft.trim()}
-            onClick={submit}
-          >
-            {t("add")}
-          </Button>
-        </div>
-      </div>
-      {error ? (
-        <p className="text-destructive p-3 text-[13px]">{t("loadFailed", { message: error })}</p>
-      ) : (
-        <>
-          <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-2 text-[12px]">
-            {(["all", ...INSPIRATION_KINDS] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={filter === option}
-                className={cn(
-                  "cursor-pointer rounded-full border px-2 py-0.5",
-                  filter === option
-                    ? "border-primary/40 bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:bg-accent/60 border-transparent",
-                )}
-                onClick={() => setFilter(option)}
-              >
-                {option === "all" ? t("filterAll") : t(`kinds.${option}`)}{" "}
-                {option === "all" ? waiting.length : waiting.filter((item) => item.kind === option).length}
-              </button>
-            ))}
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2">
-            {items !== null && shown.length === 0 && (
-              <p className="text-muted-foreground px-1 py-2 text-[12px]">
-                {t(waiting.length === 0 ? "empty" : "emptyFiltered")}
-              </p>
-            )}
-            {shown.map(renderCard)}
-            {placed.length > 0 && (
-              <>
+    <div
+      ref={page}
+      className="bg-background relative flex h-full min-h-0 min-w-0 pt-9 text-[13px]"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && detail && !event.defaultPrevented) {
+          event.preventDefault();
+          setSelected("");
+        }
+      }}
+    >
+      {wide && <FilterColumn filters={filters} counts={counts} onChange={change} t={t} />}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className={cn("flex shrink-0 flex-col gap-2.5 pt-3.5", compact ? "px-2.5" : "px-5")}>
+          <div className={cn("flex items-start gap-2.5", compact && "flex-col-reverse items-stretch")}>
+            <div className="min-w-0 flex-1">
+              <InspirationComposer root={root} knownTags={knownTags} collapsible />
+            </div>
+            <label
+              className={cn(
+                "bg-muted/70 text-muted-foreground flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] px-2.5",
+                compact ? "w-full" : "w-60",
+              )}
+            >
+              <Search className="size-3.5 shrink-0" />
+              <input
+                ref={search}
+                value={query}
+                aria-label={t("search")}
+                placeholder={t("searchPlaceholder")}
+                className="placeholder:text-muted-foreground text-foreground min-w-0 flex-1 bg-transparent text-[12.5px] outline-none"
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && query) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setQuery("");
+                  }
+                }}
+              />
+              {query ? (
                 <button
                   type="button"
-                  aria-expanded={showPlaced}
-                  className="text-muted-foreground hover:text-foreground mt-1 flex cursor-pointer items-center gap-1 px-1 text-[12px]"
-                  onClick={() => setShowPlaced((value) => !value)}
+                  aria-label={t("clearSearch")}
+                  className="cursor-pointer"
+                  onClick={() => setQuery("")}
                 >
-                  {showPlaced ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                  {t("placed", { n: placed.length })}
+                  <X className="size-3.5" />
                 </button>
-                {showPlaced && placed.map(renderCard)}
-              </>
-            )}
+              ) : (
+                !compact && (
+                  <kbd className="rounded-[4px] border px-1 text-[11px] leading-4">{isMac ? "⌘F" : "Ctrl F"}</kbd>
+                )
+              )}
+            </label>
           </div>
-        </>
+          {(!wide || filters.source || filters.tags.length > 0) && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {!wide && statusTabs}
+              {!wide && <FilterMenu filters={filters} counts={counts} onChange={change} t={t} />}
+              <ActiveFilters filters={filters} onChange={change} showKindAndSource={!wide} t={t} />
+            </div>
+          )}
+        </div>
+        {error ? (
+          <p className="text-destructive px-5 py-4 text-[13px]">{t("loadFailed", { message: error })}</p>
+        ) : (
+          <div className={cn("min-h-0 flex-1 overflow-y-auto pb-10", compact ? "px-2.5" : "px-5")}>
+            {items !== null && shown.length === 0 && (
+              <p className="text-muted-foreground py-8 text-center text-[13px]">
+                {t(all.length === 0 ? "empty" : "emptyFiltered")}
+              </p>
+            )}
+            {groups.map((group) => (
+              <section key={group.label}>
+                <h3 className="text-muted-foreground mt-4 mb-2 text-[12px] font-semibold">{group.label}</h3>
+                <div
+                  className="grid items-start gap-3"
+                  style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+                >
+                  {masonry(group.items, columns, compact).map((lane, index) => (
+                    <div key={index} className="flex min-w-0 flex-col gap-3">
+                      {lane.map((item) => (
+                        <InspirationCardView
+                          key={item.id}
+                          item={item}
+                          root={root}
+                          compact={compact}
+                          selected={item.id === selected}
+                          activeTags={filters.tags}
+                          onSelect={(id) => setSelected((current) => (current === id ? "" : id))}
+                          onPointerDown={onCardPointerDown}
+                          onTagClick={toggleTag}
+                          onSourceFilter={filterBySource}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+      {detail && (
+        <div
+          className={cn(
+            "min-h-0",
+            detailDocked ? "w-[360px] shrink-0" : "absolute top-9 right-0 bottom-0 z-20 w-[min(360px,100%)] shadow-xl",
+          )}
+        >
+          <InspirationDetail
+            key={detail.id}
+            item={detail}
+            root={root}
+            knownTags={knownTags}
+            onClose={() => setSelected("")}
+          />
+        </div>
       )}
       {drag &&
         createPortal(
           <div
-            className="bg-popover text-popover-foreground pointer-events-none fixed z-[9999] max-w-60 truncate rounded-md border px-2 py-1 text-xs shadow-md"
+            className="bg-card border-primary pointer-events-none fixed z-[9999] w-52 -rotate-2 rounded-[8px] border px-2.5 py-1.5 text-[12px] shadow-lg"
             style={{ left: drag.x + 12, top: drag.y + 8 }}
           >
-            {drag.item.text}
+            <p className="line-clamp-2 font-semibold">{drag.item.text || drag.item.source?.title || t("untitled")}</p>
+            <p className="text-primary mt-1 text-[11.5px]">{t("dropHint")}</p>
           </div>,
           document.body,
         )}
     </div>
   );
-}
-
-const panelTabIds = new Set<string>();
-const findOpenTab = () => store.get(tabsAtom).find((tab) => !tab.closing && panelTabIds.has(tab.id));
-
-export function openInspirationPanel() {
-  const existing = findOpenTab();
-  if (existing) {
-    TabWorkspace.focus(existing.id);
-    return existing;
-  }
-  const tab = createSubWindow("InspirationWindow", {
-    title: i18next.t("inspiration.title", { ns: "research" }),
-    icon: Lightbulb,
-    closable: false,
-    closeOnEscape: false,
-    children: <InspirationPanel />,
-    rect: new Rectangle(new Vector(8, 88), new Vector(300, window.innerHeight - 96)),
-  });
-  panelTabIds.add(tab.id);
-  markResearchPanelTab("inspiration", tab.id);
-  return tab;
-}
-
-/** 面板被定制成不在侧栏里（浮动等）时的开关：看得见就关掉，否则打开或切到前面 */
-export async function toggleInspirationPanel() {
-  const existing = findOpenTab();
-  if (!existing) {
-    openInspirationPanel();
-    return;
-  }
-  if (isTabVisibleInWorkspace(existing.id)) {
-    panelTabIds.delete(existing.id);
-    await TabWorkspace.close(existing.id);
-  } else TabWorkspace.focus(existing.id);
 }
