@@ -926,6 +926,12 @@ export function preloadLibrary(root: string): Promise<void> {
   return done;
 }
 
+/** 已经读好的那份文献库里用过的标签（灵感库补全标签时一起提示）；还没读过就是空的，不为这个去读盘 */
+export function loadedLibraryTags(root: string): string[] {
+  if (!root || kept?.root !== root) return [];
+  return [...new Set(kept.snapshot.items.filter((item) => !item.trashed).flatMap((item) => item.tags))];
+}
+
 export function useLibrary(root: string | null): LibraryState {
   const [state, setState] = useState<{ root: string | null } & Omit<LibraryState, "refresh" | "reloadAll">>(() => {
     const snapshot = kept?.root === root ? kept.snapshot : null;

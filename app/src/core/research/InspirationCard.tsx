@@ -1,0 +1,1373 @@
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Textarea } from "@/components/ui/textarea";
+import { Settings } from "@/core/service/Settings";
+import { cn } from "@/utils/cn";
+import { open as shellOpen } from "@tauri-apps/plugin-shell";
+import i18next from "i18next";
+import {
+  Archive,
+  ArchiveRestore,
+  Bot,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CirclePlay,
+  ExternalLink,
+  FileText,
+  Globe,
+  HelpCircle,
+  ImageOff,
+  ImagePlus,
+  LayoutDashboard,
+  Library,
+  Lightbulb,
+  ListTodo,
+  MessageCircle,
+  MessagesSquare,
+  MoreHorizontal,
+  NotebookPen,
+  Shapes,
+  Sparkles,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
+import { URI } from "vscode-uri";
+import { BoardMenu, BoardSubMenu } from "./BoardMenu";
+import {
+  clearInspirationPlaced,
+  INSPIRATION_ATTACHMENT_DIRECTORY,
+  INSPIRATION_CHANGED_EVENT,
+  INSPIRATION_KINDS,
+  inspirationStatus,
+  loadInspirations,
+  MAX_INSPIRATION_IMAGES,
+  MAX_INSPIRATION_LINKS,
+  normalizeTag,
+  removeInspiration,
+  updateInspiration,
+  type Inspiration,
+  type InspirationImage,
+  type InspirationKind,
+  type InspirationPatch,
+  type InspirationSource,
+} from "./Inspiration";
+import {
+  describeLink,
+  describeSource,
+  formatVideoTime,
+  parseVideoTime,
+  parseWebUrl,
+  siteKey,
+  urlAtTime,
+} from "./InspirationLinks";
+import { revealPlacedInspiration, sendInspirationToBoard } from "./InspirationToBoard";
+import { importProjectImages, loadProjectImagePreview, pasteProjectImage } from "./NodeRecordMedia";
+import { askAiAboutQuote } from "./ReadingContext";
+import { ResearchFolder } from "./ResearchFolder";
+
+/*
+ * 灵感库里各处共用的小块：一张卡片、右边的详情、标签、出处那一行、缩略图。
+ * 整页（InspirationPanel）和「记一笔」小窗（InspirationCapture）都从这里拿。
+ */
+
+export type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+export function useInspirationText(): Translate {
+  const { t } = useTranslation("research");
+  return useCallback(
+    (key, options) => t(`inspiration.${key}`, { ...options, interpolation: { escapeValue: false } }),
+    [t],
+  );
+}
+
+/** 错误代码换成给人看的话：灵感库自己的和存图那边（nodeRecord.*）的都有文案，别的原样给 */
+export function inspirationErrorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const [, group, key] = /^(inspiration|nodeRecord)\.(\w+)$/.exec(message) ?? [];
+  return key && i18next.exists(`${group}.errors.${key}`, { ns: "research" })
+    ? i18next.t(`${group}.errors.${key}`, { ns: "research" })
+    : message;
+}
+
+export const showInspirationError = (error: unknown) => void toast.error(inspirationErrorText(error));
+
+export function useProjectRoot() {
+  const [root, setRoot] = useState(() => ResearchFolder.getRoot());
+  useEffect(() => Settings.watch("researchFolderPath", () => setRoot(ResearchFolder.getRoot())), []);
+  return root;
+}
+
+/** 读这个项目的灵感库；这里或别处改了、切回窗口时重读 */
+export function useInspirations(root: string) {
+  const [items, setItems] = useState<Inspiration[] | null>(null);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const reload = useCallback(() => setRefresh((value) => value + 1), []);
+  useEffect(() => {
+    let stopped = false;
+    loadInspirations(root).then(
+      (value) => {
+        if (stopped) return;
+        setItems(value);
+        setError("");
+      },
+      (cause: unknown) => {
+        if (stopped) return;
+        setItems(null);
+        setError(inspirationErrorText(cause));
+      },
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [root, refresh]);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<{ root?: string }>).detail;
+      if (!detail?.root || detail.root === root) reload();
+    };
+    window.addEventListener(INSPIRATION_CHANGED_EVENT, changed);
+    window.addEventListener("focus", reload);
+    return () => {
+      window.removeEventListener(INSPIRATION_CHANGED_EVENT, changed);
+      window.removeEventListener("focus", reload);
+    };
+  }, [root, reload]);
+  return { items, error };
+}
+
+export const KIND_ICONS = { idea: Lightbulb, question: HelpCircle, todo: ListTodo } as const;
+/** 种类色取自主题里的 chart 色，浅色深色主题自动跟着换 */
+export const KIND_TEXT: Record<InspirationKind, string> = {
+  idea: "text-chart-3",
+  question: "text-chart-4",
+  todo: "text-chart-2",
+};
+const KIND_TONES: Record<InspirationKind, string> = {
+  idea: "text-chart-3 bg-chart-3/15",
+  question: "text-chart-4 bg-chart-4/15",
+  todo: "text-chart-2 bg-chart-2/15",
+};
+
+/** 卡片左上角：想法、疑问是带浅底的图标，待办是勾选框 */
+export function KindMark({ item, root, className }: { item: Inspiration; root: string; className?: string }) {
+  const t = useInspirationText();
+  if (item.kind === "todo")
+    return (
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={item.done}
+        aria-label={t(item.done ? "markUndone" : "markDone")}
+        title={t(item.done ? "markUndone" : "markDone")}
+        className={cn(
+          "border-chart-2 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-[1.5px]",
+          item.done && "bg-chart-2 text-white",
+          className,
+        )}
+        onClick={(event) => {
+          event.stopPropagation();
+          void updateInspiration(root, item.id, { done: !item.done }).catch(showInspirationError);
+        }}
+      >
+        {item.done && <Check className="size-3" strokeWidth={3} />}
+      </button>
+    );
+  const Icon = KIND_ICONS[item.kind];
+  return (
+    <span
+      className={cn("flex size-5 shrink-0 items-center justify-center rounded-[5px]", KIND_TONES[item.kind], className)}
+      aria-label={t(`kinds.${item.kind}`)}
+      title={t(`kinds.${item.kind}`)}
+    >
+      <Icon className="size-3.5" />
+    </span>
+  );
+}
+
+// 标签固定 8 种颜色，按名字算出用哪种：同一个标签永远同一种颜色，不加设置项
+const TAG_HUES = ["#2383e2", "#d9730d", "#3fa34d", "#9065b0", "#d44c47", "#b8860b", "#0f9b8e", "#787774"];
+
+export function tagStyle(tag: string) {
+  let hash = 0;
+  for (const char of tag.split("/")[0]) hash = (hash * 31 + char.codePointAt(0)!) | 0;
+  const hue = TAG_HUES[Math.abs(hash) % TAG_HUES.length];
+  // 字色往前景色那边拉：浅色主题里偏深，深色主题里偏浅，两种主题下都看得清
+  return {
+    dot: hue,
+    chip: {
+      color: `color-mix(in oklab, ${hue} 60%, var(--foreground))`,
+      backgroundColor: `color-mix(in oklab, ${hue} 14%, transparent)`,
+    },
+  };
+}
+
+export function TagChip({
+  tag,
+  active,
+  onClick,
+  onRemove,
+}: {
+  tag: string;
+  active?: boolean;
+  onClick?: () => void;
+  onRemove?: () => void;
+}) {
+  const t = useInspirationText();
+  return (
+    <span
+      className={cn(
+        "inline-flex h-5 max-w-full items-center gap-0.5 rounded-[4px] px-1.5 text-[12px] leading-5 whitespace-nowrap",
+        active && "ring-primary/60 ring-1",
+      )}
+      style={tagStyle(tag).chip}
+    >
+      {onClick ? (
+        <button
+          type="button"
+          className="min-w-0 cursor-pointer truncate"
+          title={t("filterByTag", { tag })}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClick();
+          }}
+        >
+          {tag}
+        </button>
+      ) : (
+        <span className="min-w-0 truncate">{tag}</span>
+      )}
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={t("removeTag", { tag })}
+          className="-mr-0.5 cursor-pointer opacity-60 hover:opacity-100"
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </span>
+  );
+}
+
+const FORUM_SITES = new Set([
+  "zhihu",
+  "xiaohongshu",
+  "weibo",
+  "x",
+  "reddit",
+  "v2ex",
+  "hackerNews",
+  "stackOverflow",
+  "github",
+  "wechat",
+]);
+
+export function SourceIcon({ source, className }: { source: InspirationSource; className?: string }) {
+  const site = source.kind === "web" ? describeLink(source.ref)?.site : undefined;
+  const Icon =
+    source.kind === "pdf"
+      ? FileText
+      : source.kind === "markdown"
+        ? NotebookPen
+        : source.kind === "board"
+          ? LayoutDashboard
+          : source.kind === "video"
+            ? CirclePlay
+            : source.kind === "ai"
+              ? Sparkles
+              : source.kind === "other"
+                ? MessageCircle
+                : site && FORUM_SITES.has(site)
+                  ? MessagesSquare
+                  : site === "arxiv" || site === "doi" || site === "openreview"
+                    ? FileText
+                    : Globe;
+  return <Icon className={cn("size-3.5 shrink-0", className)} />;
+}
+
+/** 打开出处：项目里的文件打开到那一页，网页、视频用系统浏览器打开（视频从记下的时间点开始） */
+export async function openInspirationSource(source: InspirationSource): Promise<void> {
+  if (source.kind === "web" || source.kind === "video") {
+    const href = urlAtTime(source.ref, source.time);
+    if (!parseWebUrl(href)) throw new Error("inspiration.badLink");
+    await shellOpen(href);
+    return;
+  }
+  if (!source.ref) return;
+  const path = ResearchFolder.toAbsolute(source.ref);
+  if (source.kind === "board") {
+    const { onOpenFile } = await import("@/core/service/GlobalMenu");
+    await onOpenFile(URI.file(path), "Inspiration");
+    return;
+  }
+  const { openDocumentFile } = await import("./DocumentTab");
+  await openDocumentFile(path, source.kind === "pdf" && source.page ? { pdf: { page: source.page } } : undefined);
+}
+
+export async function openWebLink(url: string): Promise<void> {
+  const href = parseWebUrl(url)?.href;
+  if (!href) throw new Error("inspiration.badLink");
+  await shellOpen(href);
+}
+
+/** arXiv、DOI 链接：打开文献库，把链接填进「按编号添加」，用户确认了才联网去查 */
+export async function addLinkToLibrary(url: string): Promise<void> {
+  const { openLibraryTab } = await import("./LibraryTab");
+  openLibraryTab({ addById: url });
+}
+
+/** 卡片底部出处那一行：图标、网站或文件名、页码或时间点。点名字按出处筛，点时间点打开 */
+export function SourceStrip({
+  source,
+  onFilter,
+  onRemove,
+  trailing,
+}: {
+  source: InspirationSource;
+  onFilter?: () => void;
+  onRemove?: () => void;
+  trailing?: ReactNode;
+}) {
+  const t = useInspirationText();
+  const summary = describeSource(source, t);
+  const open = () => void openInspirationSource(source).catch(showInspirationError);
+  const label = (
+    <>
+      <SourceIcon source={source} />
+      <b className="text-foreground min-w-0 shrink-0 truncate font-medium">{summary.name}</b>
+      {summary.detail && <span className="min-w-0 truncate">{summary.detail}</span>}
+    </>
+  );
+  return (
+    <div className="bg-muted/70 text-muted-foreground flex h-6 min-w-0 items-center gap-1.5 rounded-[6px] px-2 text-[12px]">
+      {onFilter ? (
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+          title={t("filterBySource")}
+          onClick={(event) => {
+            event.stopPropagation();
+            onFilter();
+          }}
+        >
+          {label}
+        </button>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">{label}</span>
+      )}
+      {trailing}
+      {(summary.time ||
+        summary.href ||
+        source.kind === "pdf" ||
+        source.kind === "markdown" ||
+        source.kind === "board") &&
+        source.ref && (
+          <button
+            type="button"
+            className="text-primary flex shrink-0 cursor-pointer items-center gap-0.5 font-medium tabular-nums"
+            title={t(source.kind === "video" && summary.time ? "playFrom" : "openSource", { time: summary.time })}
+            onClick={(event) => {
+              event.stopPropagation();
+              open();
+            }}
+          >
+            {summary.time || <ExternalLink className="size-3" />}
+          </button>
+        )}
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={t("removeSource")}
+          className="shrink-0 cursor-pointer opacity-60 hover:opacity-100"
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// 缩略图按「项目、路径、尺寸」记住：图片名是内容的指纹，同一个名字内容不会变
+const previews = new Map<string, Promise<string>>();
+
+export function useImagePreview(root: string, path: string, maxSide = 640) {
+  const [state, setState] = useState<{ url: string; error: string }>({ url: "", error: "" });
+  useEffect(() => {
+    let stopped = false;
+    const key = `${root}\n${path}\n${maxSide}`;
+    let task = previews.get(key);
+    if (!task) {
+      task = loadProjectImagePreview(root, path, maxSide);
+      previews.set(key, task);
+      // 没读成的不记，下次再试
+      task.catch(() => previews.delete(key));
+    }
+    task.then(
+      (url) => !stopped && setState({ url, error: "" }),
+      (cause: unknown) => !stopped && setState({ url: "", error: inspirationErrorText(cause) }),
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [root, path, maxSide]);
+  return state;
+}
+
+export function ImageThumb({
+  root,
+  image,
+  className,
+  onClick,
+  children,
+}: {
+  root: string;
+  image: InspirationImage;
+  className?: string;
+  onClick?: () => void;
+  children?: ReactNode;
+}) {
+  const { url, error } = useImagePreview(root, image.path);
+  return (
+    <div
+      className={cn("bg-muted relative overflow-hidden rounded-[6px] border", onClick && "cursor-zoom-in", className)}
+      onClick={
+        onClick &&
+        ((event) => {
+          event.stopPropagation();
+          onClick();
+        })
+      }
+    >
+      {url ? (
+        <img src={url} alt={image.alt} draggable={false} className="size-full object-cover" />
+      ) : (
+        error && (
+          <div className="text-muted-foreground flex size-full items-center justify-center" title={error}>
+            <ImageOff className="size-4" />
+          </div>
+        )
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** 点缩略图看大图，左右键翻页，Esc 关 */
+export function ImageViewer({
+  root,
+  images,
+  start,
+  onClose,
+}: {
+  root: string;
+  images: InspirationImage[];
+  start: number;
+  onClose: () => void;
+}) {
+  const t = useInspirationText();
+  const [index, setIndex] = useState(start);
+  const image = images[Math.min(index, images.length - 1)];
+  const { url, error } = useImagePreview(root, image?.path ?? "", 2400);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      else if (event.key === "ArrowLeft") setIndex((value) => Math.max(0, value - 1));
+      else if (event.key === "ArrowRight") setIndex((value) => Math.min(images.length - 1, value + 1));
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [images.length, onClose]);
+  if (!image) return null;
+  return createPortal(
+    <div
+      role="dialog"
+      aria-label={t("imageViewer")}
+      className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/80 p-10"
+      onClick={onClose}
+    >
+      {url ? (
+        <img src={url} alt={image.alt} className="max-h-full max-w-full rounded-md object-contain shadow-2xl" />
+      ) : (
+        <p className="text-sm text-white/80">{error}</p>
+      )}
+      {images.length > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label={t("previousImage")}
+            className="absolute left-4 cursor-pointer rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            onClick={(event) => {
+              event.stopPropagation();
+              setIndex((value) => Math.max(0, value - 1));
+            }}
+          >
+            <ChevronLeft className="size-5" />
+          </button>
+          <button
+            type="button"
+            aria-label={t("nextImage")}
+            className="absolute right-4 cursor-pointer rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            onClick={(event) => {
+              event.stopPropagation();
+              setIndex((value) => Math.min(images.length - 1, value + 1));
+            }}
+          >
+            <ChevronRight className="size-5" />
+          </button>
+          <span className="absolute bottom-4 text-xs text-white/70 tabular-nums">
+            {index + 1} / {images.length}
+          </span>
+        </>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+/** 卡片上的「问 AI」：正文、原文、标签、出处整理成引用，填进 AI 窗口的输入框 */
+export function askAiAboutInspiration(item: Inspiration, t: Translate) {
+  const lines = [...item.text.split(/\r?\n/)];
+  if (item.source?.quote) lines.push("", ...item.source.quote.split(/\r?\n/).map((line) => `「${line}」`));
+  if (item.tags.length) lines.push(`${t("board.tags")}${item.tags.map((tag) => `#${tag}`).join(" ")}`);
+  if (item.source) {
+    const summary = describeSource(item.source, t);
+    lines.push(
+      `${t("board.source")}${[summary.name, summary.detail, summary.time].filter(Boolean).join(" · ")}${summary.href ? ` ${summary.href}` : ""}`,
+    );
+  }
+  for (const link of item.links) lines.push(`${link.title ? `${link.title} ` : ""}${link.url}`);
+  askAiAboutQuote(lines);
+}
+
+const timeOfDay = (iso: string) => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleTimeString(i18next.language, { hour: "2-digit", minute: "2-digit" });
+};
+
+const fullTime = (iso: string) => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(i18next.language);
+};
+
+/** 卡片右上角的「…」和右键菜单 */
+function CardMenu({
+  item,
+  root,
+  open,
+  onOpenChange,
+  onEdit,
+}: {
+  item: Inspiration;
+  root: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onEdit: () => void;
+}) {
+  const t = useInspirationText();
+  const archived = inspirationStatus(item) === "archived";
+  const remove = async () => {
+    const confirmed = await Dialog.confirm(
+      t("deleteTitle"),
+      t("deleteHint", { text: (item.text || item.source?.title || "").slice(0, 80) }),
+      { destructive: true },
+    );
+    if (confirmed) await removeInspiration(root, item.id);
+  };
+  const change = (patch: InspirationPatch) => void updateInspiration(root, item.id, patch).catch(showInspirationError);
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={t("more")} className="size-6 rounded-[5px] [&_svg]:size-3.5">
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-44" onClick={(event) => event.stopPropagation()}>
+        <DropdownMenuItem onSelect={onEdit}>
+          <NotebookPen />
+          {t("openDetail")}
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <Shapes />
+            {t("changeKind")}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup
+              value={item.kind}
+              onValueChange={(kind) => change({ kind: kind as InspirationKind })}
+            >
+              {INSPIRATION_KINDS.map((kind) => (
+                <DropdownMenuRadioItem key={kind} value={kind}>
+                  {t(`kinds.${kind}`)}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <BoardSubMenu
+          label={t("toBoard")}
+          onPick={(board) => void sendInspirationToBoard(root, item, board).catch(showInspirationError)}
+        />
+        {archived ? (
+          // 勾完的待办是按日子自动归档的，取消勾选才回得来
+          <DropdownMenuItem onSelect={() => change(item.archivedAt ? { archived: false } : { done: false })}>
+            <ArchiveRestore />
+            {t("unarchive")}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={() => change({ archived: true })}>
+            <Archive />
+            {t("archive")}
+          </DropdownMenuItem>
+        )}
+        {item.placed.length > 0 && (
+          <DropdownMenuItem onSelect={() => void clearInspirationPlaced(root, item.id).catch(showInspirationError)}>
+            <Undo2 />
+            {t("unplace")}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={() => void remove().catch(showInspirationError)}>
+          <Trash2 />
+          {t("delete")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function InspirationCardView({
+  item,
+  root,
+  compact,
+  selected,
+  activeTags,
+  onSelect,
+  onPointerDown,
+  onTagClick,
+  onSourceFilter,
+}: {
+  item: Inspiration;
+  root: string;
+  /** 窄的时候（和白板分屏）：缩略图排成一排小图 */
+  compact: boolean;
+  selected: boolean;
+  activeTags: string[];
+  onSelect: (id: string) => void;
+  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>, item: Inspiration) => void;
+  onTagClick: (tag: string) => void;
+  onSourceFilter: (source: InspirationSource) => void;
+}) {
+  const t = useInspirationText();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [first, ...rest] = item.text.split(/\r?\n/);
+  const body = rest.join("\n").trim();
+  const video = item.source?.kind === "video" && item.source.time !== undefined ? item.source.time : undefined;
+  const placed = item.placed.at(-1);
+  const status = inspirationStatus(item);
+
+  return (
+    <div
+      data-inspiration-card={item.id}
+      tabIndex={0}
+      aria-selected={selected}
+      className={cn(
+        "group bg-card relative grid cursor-grab grid-cols-[20px_minmax(0,1fr)] gap-x-2 rounded-[8px] border px-2.5 pt-2 pb-2.5 text-[13px] outline-none select-none",
+        "hover:border-foreground/20 hover:shadow-[0_2px_10px_rgb(0_0_0/0.06)]",
+        selected && "border-primary/60 ring-primary/15 ring-2",
+        item.done && "opacity-60",
+      )}
+      onPointerDown={(event) => onPointerDown(event, item)}
+      onClick={() => onSelect(item.id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && event.target === event.currentTarget) onSelect(item.id);
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenuOpen(true);
+      }}
+    >
+      <KindMark item={item} root={root} className="mt-px" />
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-start gap-2">
+          <p
+            className={cn(
+              "min-w-0 flex-1 leading-[1.45] font-semibold break-words",
+              !first && "text-muted-foreground font-normal",
+              item.done && "line-through",
+            )}
+          >
+            {first || t("untitled")}
+          </p>
+          <span className="text-muted-foreground mt-px shrink-0 text-[12px] tabular-nums group-hover:invisible">
+            {timeOfDay(item.createdAt)}
+          </span>
+        </div>
+        {body && (
+          <p className="text-foreground/75 mt-0.5 line-clamp-3 text-[12.5px] break-words whitespace-pre-wrap">{body}</p>
+        )}
+        {item.images.length > 0 &&
+          (compact ? (
+            <div className="mt-2 flex gap-1.5 overflow-hidden">
+              {item.images.slice(0, 4).map((image, index) => (
+                <ImageThumb
+                  key={image.path}
+                  root={root}
+                  image={image}
+                  className="h-12 w-[72px] shrink-0"
+                  onClick={() => setViewing(index)}
+                />
+              ))}
+            </div>
+          ) : (
+            <ImageThumb
+              root={root}
+              image={item.images[0]}
+              className="mt-2 h-[132px] w-full"
+              onClick={() => setViewing(0)}
+            >
+              {video !== undefined && (
+                <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-black/65 px-1.5 text-[11.5px] text-white tabular-nums">
+                  <CirclePlay className="size-3" />
+                  {formatVideoTime(video)}
+                </span>
+              )}
+              {item.images.length > 1 && (
+                <span className="absolute right-1.5 bottom-1.5 rounded bg-black/65 px-1.5 text-[11.5px] text-white">
+                  +{item.images.length - 1}
+                </span>
+              )}
+            </ImageThumb>
+          ))}
+        {item.source?.quote && (
+          <p className="border-border text-muted-foreground mt-2 line-clamp-3 border-l-2 pl-2 text-[12.5px]">
+            {item.source.quote}
+          </p>
+        )}
+        {item.source && (
+          <div className="mt-2">
+            <SourceStrip source={item.source} onFilter={() => onSourceFilter(item.source!)} />
+          </div>
+        )}
+        {(item.tags.length > 0 || item.links.length > 0) && (
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            {item.tags.map((tag) => (
+              <TagChip key={tag} tag={tag} active={activeTags.includes(tag)} onClick={() => onTagClick(tag)} />
+            ))}
+            {item.links.length > 0 && (
+              <span className="text-muted-foreground text-[12px]">{t("linkCount", { n: item.links.length })}</span>
+            )}
+          </div>
+        )}
+        {status === "placed" && placed && (
+          <button
+            type="button"
+            className="text-primary mt-2 flex max-w-full cursor-pointer items-center gap-1 text-[12px]"
+            title={t("revealPlaced")}
+            onClick={(event) => {
+              event.stopPropagation();
+              void revealPlacedInspiration(root, item, placed).catch(showInspirationError);
+            }}
+          >
+            <LayoutDashboard className="size-3.5 shrink-0" />
+            <span className="truncate">{t("placedOn", { board: placed.board })}</span>
+          </button>
+        )}
+      </div>
+      <div
+        className={cn(
+          "bg-card absolute -top-3 right-2 z-10 hidden items-center gap-px rounded-[7px] border p-0.5 shadow-sm group-hover:flex",
+          menuOpen && "flex",
+        )}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <BoardMenu onPick={(board) => void sendInspirationToBoard(root, item, board).catch(showInspirationError)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("toBoard")}
+            title={t("toBoard")}
+            className="size-6 rounded-[5px] [&_svg]:size-3.5"
+          >
+            <LayoutDashboard />
+          </Button>
+        </BoardMenu>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("askAi")}
+          title={t("askAi")}
+          className="size-6 rounded-[5px] [&_svg]:size-3.5"
+          onClick={() => askAiAboutInspiration(item, t)}
+        >
+          <Bot />
+        </Button>
+        <CardMenu item={item} root={root} open={menuOpen} onOpenChange={setMenuOpen} onEdit={() => onSelect(item.id)} />
+      </div>
+      {viewing !== null && (
+        <ImageViewer root={root} images={item.images} start={viewing} onClose={() => setViewing(null)} />
+      )}
+    </div>
+  );
+}
+
+/** 一段可以改的字：失焦或回车（多行时 Ctrl/Cmd+回车）就存，Esc 还原 */
+function EditableText({
+  value,
+  label,
+  placeholder,
+  multiline,
+  onSave,
+  className,
+}: {
+  value: string;
+  label: string;
+  placeholder?: string;
+  multiline?: boolean;
+  onSave: (value: string) => void;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setDraft(value), [value]);
+  // 输入框高度跟着字数长
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight + 2}px`;
+  }, [draft]);
+  const save = () => {
+    if (draft.trim() !== value.trim()) onSave(draft);
+  };
+  return (
+    <Textarea
+      ref={field}
+      value={draft}
+      rows={1}
+      aria-label={label}
+      placeholder={placeholder}
+      className={cn("min-h-8 resize-none px-2 py-1.5 text-[13px] select-text md:text-[13px]", className)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setDraft(value);
+          event.currentTarget.blur();
+        } else if (event.key === "Enter" && (!multiline ? !event.shiftKey : event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+/** 输入时下面弹出的已有标签，上下键挑、回车或 Tab 补全 */
+export function TagSuggestions({
+  tags,
+  active,
+  onPick,
+}: {
+  tags: string[];
+  active: number;
+  onPick: (tag: string) => void;
+}) {
+  if (!tags.length) return null;
+  return (
+    <div
+      role="listbox"
+      className="bg-popover text-popover-foreground absolute left-0 z-50 mt-1 max-h-56 min-w-44 overflow-y-auto rounded-md border p-1 text-[12.5px] shadow-md"
+    >
+      {tags.map((tag, index) => (
+        <button
+          key={tag}
+          type="button"
+          role="option"
+          aria-selected={index === active}
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2 py-1 text-left",
+            index === active && "bg-accent",
+          )}
+          // 按下时不让输入框失焦
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => onPick(tag)}
+        >
+          <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: tagStyle(tag).dot }} />
+          {tag}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function matchTags(known: string[], query: string, exclude: string[] = []): string[] {
+  const needle = query.toLowerCase();
+  const skip = new Set(exclude.map((tag) => tag.toLowerCase()));
+  return known
+    .filter((tag) => !skip.has(tag.toLowerCase()) && tag.toLowerCase().includes(needle))
+    .sort((a, b) => Number(!a.toLowerCase().startsWith(needle)) - Number(!b.toLowerCase().startsWith(needle)))
+    .slice(0, 8);
+}
+
+/** 上下键、回车、Tab、Esc 在候选标签里挑；处理了就返回 true */
+export function handleSuggestionKeys(
+  event: ReactKeyboardEvent,
+  count: number,
+  active: number,
+  setActive: (index: number) => void,
+  pick: () => void,
+  close: () => void,
+): boolean {
+  if (!count || event.nativeEvent.isComposing) return false;
+  if (event.key === "ArrowDown") setActive((active + 1) % count);
+  else if (event.key === "ArrowUp") setActive((active - 1 + count) % count);
+  else if (event.key === "Enter" || event.key === "Tab") pick();
+  else if (event.key === "Escape") close();
+  else return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
+function TagEditor({ item, root, knownTags }: { item: Inspiration; root: string; knownTags: string[] }) {
+  const t = useInspirationText();
+  const [draft, setDraft] = useState("");
+  const [active, setActive] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const suggestions = focused && draft.trim() ? matchTags(knownTags, normalizeTag(draft), item.tags) : [];
+  const save = (tags: string[]) => void updateInspiration(root, item.id, { tags }).catch(showInspirationError);
+  const add = (raw: string) => {
+    const tag = normalizeTag(raw);
+    setDraft("");
+    setActive(0);
+    if (tag && !item.tags.some((own) => own.toLowerCase() === tag.toLowerCase())) save([...item.tags, tag]);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {item.tags.map((tag) => (
+        <TagChip key={tag} tag={tag} onRemove={() => save(item.tags.filter((own) => own !== tag))} />
+      ))}
+      <div className="relative min-w-24 flex-1">
+        <input
+          value={draft}
+          aria-label={t("addTag")}
+          placeholder={t("addTagPlaceholder")}
+          className="placeholder:text-muted-foreground h-6 w-full bg-transparent text-[12.5px] outline-none"
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            if (draft.trim()) add(draft);
+          }}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setActive(0);
+          }}
+          onKeyDown={(event) => {
+            if (
+              handleSuggestionKeys(
+                event,
+                suggestions.length,
+                active,
+                setActive,
+                () => add(suggestions[active]),
+                () => setDraft(""),
+              )
+            )
+              return;
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter" || event.key === ",") {
+              event.preventDefault();
+              add(draft);
+            } else if (event.key === "Backspace" && !draft && item.tags.length) save(item.tags.slice(0, -1));
+          }}
+        />
+        <TagSuggestions tags={suggestions} active={active} onPick={add} />
+      </div>
+    </div>
+  );
+}
+
+function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="text-muted-foreground text-[12px] font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** 右边的详情：全文、全部图片、出处、相关链接、上过哪些白板；改字、改标签都在这里 */
+export function InspirationDetail({
+  item,
+  root,
+  knownTags,
+  onClose,
+}: {
+  item: Inspiration;
+  root: string;
+  knownTags: string[];
+  onClose: () => void;
+}) {
+  const t = useInspirationText();
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [linkDraft, setLinkDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const change = (patch: InspirationPatch) => updateInspiration(root, item.id, patch).catch(showInspirationError);
+  const source = item.source;
+  const summary = source ? describeSource(source, t) : undefined;
+  const archived = inspirationStatus(item) === "archived";
+
+  const addImages = async (paste: boolean) => {
+    if (busy) return;
+    if (item.images.length >= MAX_INSPIRATION_IMAGES) {
+      toast.error(inspirationErrorText(new Error("inspiration.tooManyImages")));
+      return;
+    }
+    setBusy(true);
+    try {
+      const added = paste
+        ? [await pasteProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY)].filter((image) => !!image)
+        : await importProjectImages(
+            root,
+            INSPIRATION_ATTACHMENT_DIRECTORY,
+            MAX_INSPIRATION_IMAGES - item.images.length,
+          );
+      if (!added.length) return;
+      await change({
+        images: [
+          ...item.images,
+          ...added.map((image) => ({ path: image.path, width: image.width, height: image.height, alt: "" })),
+        ],
+      });
+    } catch (cause) {
+      showInspirationError(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addLink = () => {
+    const url = parseWebUrl(linkDraft)?.href;
+    if (!url) {
+      if (linkDraft.trim()) toast.error(inspirationErrorText(new Error("inspiration.badLink")));
+      return;
+    }
+    setLinkDraft("");
+    if (item.links.length >= MAX_INSPIRATION_LINKS) {
+      toast.error(inspirationErrorText(new Error("inspiration.tooManyLinks")));
+      return;
+    }
+    void change({ links: [...item.links, { url, title: "" }] });
+  };
+
+  return (
+    <aside
+      aria-label={t("detail")}
+      className="bg-background flex h-full min-h-0 flex-col border-l"
+      onPaste={(event) => {
+        if (![...event.clipboardData.items].some((entry) => entry.type.startsWith("image/"))) return;
+        event.preventDefault();
+        void addImages(true);
+      }}
+    >
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b px-3">
+        {INSPIRATION_KINDS.map((kind) => {
+          const Icon = KIND_ICONS[kind];
+          return (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={item.kind === kind}
+              className={cn(
+                "flex h-6 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-[12px]",
+                item.kind === kind ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60",
+              )}
+              onClick={() => item.kind !== kind && void change({ kind })}
+            >
+              <Icon className={cn("size-3.5", KIND_TEXT[kind])} />
+              {t(`kinds.${kind}`)}
+            </button>
+          );
+        })}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("closeDetail")}
+          className="ml-auto size-7 [&_svg]:size-4"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+        <EditableText
+          value={item.text}
+          label={t("edit")}
+          placeholder={t("textPlaceholder")}
+          multiline
+          className="text-[13.5px] md:text-[13.5px]"
+          onSave={(text) => void change({ text })}
+        />
+        <DetailSection title={t("tags")}>
+          <TagEditor item={item} root={root} knownTags={knownTags} />
+        </DetailSection>
+        <DetailSection title={t("images", { n: item.images.length, max: MAX_INSPIRATION_IMAGES })}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {item.images.map((image, index) => (
+              <ImageThumb
+                key={image.path}
+                root={root}
+                image={image}
+                className="group/image aspect-[4/3]"
+                onClick={() => setViewing(index)}
+              >
+                <button
+                  type="button"
+                  aria-label={t("removeImage")}
+                  className="absolute top-1 right-1 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void change({ images: item.images.filter((other) => other.path !== image.path) });
+                  }}
+                >
+                  <X className="size-3" />
+                </button>
+              </ImageThumb>
+            ))}
+            {item.images.length < MAX_INSPIRATION_IMAGES && (
+              <button
+                type="button"
+                disabled={busy}
+                className="text-muted-foreground hover:bg-accent/60 flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-[6px] border border-dashed text-[11.5px]"
+                onClick={() => void addImages(false)}
+              >
+                <ImagePlus className="size-4" />
+                {t("addImage")}
+              </button>
+            )}
+          </div>
+          <p className="text-muted-foreground text-[11.5px]">{t("pasteImageHint")}</p>
+        </DetailSection>
+        <DetailSection title={t("source")}>
+          {source && summary ? (
+            <div className="flex flex-col gap-1.5">
+              <SourceStrip source={source} onRemove={() => void change({ source: null })} />
+              {source.kind === "video" && (
+                <label className="text-muted-foreground flex items-center gap-2 text-[12px]">
+                  {t("videoTime")}
+                  <input
+                    key={source.time ?? "none"}
+                    defaultValue={source.time === undefined ? "" : formatVideoTime(source.time)}
+                    placeholder="12:34"
+                    className="bg-muted/60 text-foreground h-6 w-20 rounded-[5px] px-1.5 tabular-nums outline-none"
+                    onBlur={(event) => {
+                      const time = parseVideoTime(event.target.value);
+                      if (time !== source.time && (time !== undefined || !event.target.value.trim()))
+                        void change({ source: { ...source, time } });
+                    }}
+                    onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+                  />
+                </label>
+              )}
+              {summary.paper && summary.href && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 self-start text-[12px]"
+                  onClick={() => void addLinkToLibrary(source.ref).catch(showInspirationError)}
+                >
+                  <Library />
+                  {t("addToLibrary")}
+                </Button>
+              )}
+              <EditableText
+                value={source.quote ?? ""}
+                label={t("quote")}
+                placeholder={t("quotePlaceholder")}
+                multiline
+                className="text-muted-foreground border-l-2"
+                onSave={(quote) => void change({ source: { ...source, quote } })}
+              />
+            </div>
+          ) : (
+            <EditableText
+              value=""
+              label={t("otherSource")}
+              placeholder={t("otherSourcePlaceholder")}
+              onSave={(title) => {
+                if (!title.trim()) return;
+                const url = parseWebUrl(title)?.href;
+                const info = url ? describeLink(url) : undefined;
+                void change({
+                  source: info
+                    ? { kind: info.video ? "video" : "web", ref: info.url, title: "", time: info.time }
+                    : { kind: "other", ref: "", title },
+                });
+              }}
+            />
+          )}
+        </DetailSection>
+        <DetailSection title={t("links")}>
+          {item.links.map((link) => {
+            const info = describeLink(link.url);
+            return (
+              <div key={link.url} className="group/link flex min-w-0 items-center gap-1.5 text-[12.5px]">
+                <Globe className="text-muted-foreground size-3.5 shrink-0" />
+                <button
+                  type="button"
+                  className="text-primary min-w-0 cursor-pointer truncate text-left"
+                  title={link.url}
+                  onClick={() => void openWebLink(link.url).catch(showInspirationError)}
+                >
+                  {link.title ||
+                    (info ? [t(`sites.${siteKey(info)}`), info.detail].filter(Boolean).join(" · ") : link.url)}
+                </button>
+                {info?.paper && (
+                  <button
+                    type="button"
+                    className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
+                    title={t("addToLibrary")}
+                    onClick={() => void addLinkToLibrary(link.url).catch(showInspirationError)}
+                  >
+                    <Library className="size-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={t("removeLink")}
+                  className="text-muted-foreground ml-auto hidden shrink-0 cursor-pointer group-hover/link:block"
+                  onClick={() => void change({ links: item.links.filter((other) => other.url !== link.url) })}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            );
+          })}
+          <input
+            value={linkDraft}
+            aria-label={t("addLink")}
+            placeholder={t("addLinkPlaceholder")}
+            className="placeholder:text-muted-foreground bg-muted/50 h-7 rounded-[6px] px-2 text-[12.5px] outline-none"
+            onChange={(event) => setLinkDraft(event.target.value)}
+            onBlur={addLink}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              addLink();
+            }}
+          />
+        </DetailSection>
+        {item.placed.length > 0 && (
+          <DetailSection title={t("placedBoards")}>
+            {item.placed.map((placement) => (
+              <button
+                key={`${placement.nodeId}-${placement.at}`}
+                type="button"
+                className="text-primary flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[12.5px]"
+                onClick={() => void revealPlacedInspiration(root, item, placement).catch(showInspirationError)}
+              >
+                <LayoutDashboard className="size-3.5 shrink-0" />
+                <span className="truncate">{placement.board}</span>
+                <span className="text-muted-foreground shrink-0">{fullTime(placement.at)}</span>
+              </button>
+            ))}
+          </DetailSection>
+        )}
+        <p className="text-muted-foreground text-[11.5px]">
+          {t("createdAt", { time: fullTime(item.createdAt) })}
+          {item.updatedAt !== item.createdAt && ` · ${t("updatedAt", { time: fullTime(item.updatedAt) })}`}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1 border-t p-2">
+        <BoardMenu onPick={(board) => void sendInspirationToBoard(root, item, board).catch(showInspirationError)}>
+          <Button variant="outline" size="sm" className="h-7 text-[12px]">
+            <LayoutDashboard />
+            {t("toBoard")}
+          </Button>
+        </BoardMenu>
+        <Button variant="ghost" size="sm" className="h-7 text-[12px]" onClick={() => askAiAboutInspiration(item, t)}>
+          <Bot />
+          {t("askAi")}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t(archived ? "unarchive" : "archive")}
+          title={t(archived ? "unarchive" : "archive")}
+          className="ml-auto size-7 [&_svg]:size-4"
+          onClick={() =>
+            void change(archived ? (item.archivedAt ? { archived: false } : { done: false }) : { archived: true })
+          }
+        >
+          {archived ? <ArchiveRestore /> : <Archive />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("delete")}
+          title={t("delete")}
+          className="hover:text-destructive size-7 [&_svg]:size-4"
+          onClick={() =>
+            void Dialog.confirm(
+              t("deleteTitle"),
+              t("deleteHint", { text: (item.text || item.source?.title || "").slice(0, 80) }),
+              { destructive: true },
+            )
+              .then((confirmed) => (confirmed ? removeInspiration(root, item.id).then(onClose) : undefined))
+              .catch(showInspirationError)
+          }
+        >
+          <Trash2 />
+        </Button>
+      </div>
+      {viewing !== null && (
+        <ImageViewer root={root} images={item.images} start={viewing} onClose={() => setViewing(null)} />
+      )}
+    </aside>
+  );
+}

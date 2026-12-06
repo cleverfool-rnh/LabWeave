@@ -14,6 +14,7 @@ import { under } from "./ProjectRecord";
  *
  * 同一张图只存一份。封存以后的那份记录和「进行中」在同一个文件夹里，链接不用跟着改。
  * 本来就在项目文件夹里的图片不另存，直接链过去。
+ * 灵感库贴的图也走这一套（*ProjectImage），只是存在它自己的文件夹里。
  *
  * 认图片格式、量尺寸、贴图、出缩略图的部分出自同伴 cleverfool-rnh 的 PR（xw-Soleil/LabWeave 第 1 号）
  * 里的 WeeklyProgressMedia.ts。他那边存图和读图走 Rust，这里改成前端直接读写。
@@ -184,6 +185,51 @@ async function contentName(bytes: Uint8Array): Promise<string> {
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
+/** 存在项目里的一张图：路径相对项目文件夹 */
+export interface ProjectImage {
+  path: string;
+  width: number;
+  height: number;
+  label: string;
+}
+
+/**
+ * 把一张图存进项目里的 directory（相对项目文件夹），名字是内容的指纹，同一张图只存一份。
+ * 进展记录和灵感库各用各的文件夹。
+ */
+export async function storeProjectImage(
+  root: string,
+  directory: string,
+  bytes: Uint8Array,
+  label: string,
+  io: MediaFiles = desktopMedia,
+  signal?: AbortSignal,
+): Promise<ProjectImage> {
+  aborted(signal);
+  const { extension, width, height } = imageMetadata(bytes);
+  const path = `${directory}/${await contentName(bytes)}.${extension}`;
+  const file = under(root, path);
+  let existing: Uint8Array | undefined;
+  try {
+    existing = await io.read(file);
+  } catch (error) {
+    throw ours(error) ? error : failure("imageWriteFailed", error);
+  }
+  aborted(signal);
+  if (existing) {
+    // 名字是内容的指纹：名字一样内容却不一样，说明那个文件被人改过，不去盖它
+    if (!sameBytes(existing, bytes)) throw failure("imageWriteFailed");
+  } else {
+    try {
+      await io.write(file, bytes);
+    } catch (error) {
+      throw failure("imageWriteFailed", error);
+    }
+  }
+  aborted(signal);
+  return { path, width, height, label };
+}
+
 /** 把一张图存进「进展记录/附件」，给回从这份记录指过去的链接。同一张图存过就直接用存过的 */
 export function storeRecordImage(
   root: string,
@@ -194,31 +240,9 @@ export function storeRecordImage(
   signal?: AbortSignal,
 ): Promise<RecordLink> {
   return trackRecordWrite(
-    (async () => {
-      aborted(signal);
-      const { extension } = imageMetadata(bytes);
-      const path = `${ATTACHMENT_DIRECTORY}/${await contentName(bytes)}.${extension}`;
-      const file = under(root, path);
-      let existing: Uint8Array | undefined;
-      try {
-        existing = await io.read(file);
-      } catch (error) {
-        throw ours(error) ? error : failure("imageWriteFailed", error);
-      }
-      aborted(signal);
-      if (existing) {
-        // 名字是内容的指纹：名字一样内容却不一样，说明那个文件被人改过，不去盖它
-        if (!sameBytes(existing, bytes)) throw failure("imageWriteFailed");
-      } else {
-        try {
-          await io.write(file, bytes);
-        } catch (error) {
-          throw failure("imageWriteFailed", error);
-        }
-      }
-      aborted(signal);
-      return relativeLink(record, path, label);
-    })(),
+    storeProjectImage(root, ATTACHMENT_DIRECTORY, bytes, label, io, signal).then((image) =>
+      relativeLink(record, image.path, label),
+    ),
   );
 }
 
@@ -235,23 +259,22 @@ const chooseWithDialog: ChooseImages = async () => {
 };
 
 /**
- * 从电脑里选几张图挂到事项上。先把选中的每一张都验过（格式、大小、能不能解开），都没问题才开始存，
- * 免得选了一张不行的、前面几张却已经存进去了。
+ * 弹窗选几张图，把每一张都验过（格式、大小、能不能解开）才给回去，
+ * 免得选了一张不行的、前面几张却已经存进去了。项目文件夹里本来就有的图带上它的相对路径，不另存
  */
-export async function importRecordImages(
+async function chooseCheckedImages(
   root: string,
-  record: NodeRecord,
-  signal?: AbortSignal,
-  io: MediaFiles = desktopMedia,
-  choose: ChooseImages = chooseWithDialog,
-): Promise<RecordLink[]> {
+  signal: AbortSignal | undefined,
+  io: MediaFiles,
+  choose: ChooseImages,
+  limit: number,
+) {
   aborted(signal);
   const paths = await choose();
   aborted(signal);
-  if (!paths.length) return [];
-  if (paths.length > MAX_IMPORT) throw failure("tooManyImages");
+  if (paths.length > limit) throw failure("tooManyImages");
   const normalizedRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
-  const prepared: { bytes: Uint8Array; path?: string; label: string }[] = [];
+  const prepared: { bytes: Uint8Array; path?: string; label: string; width: number; height: number }[] = [];
   for (const source of paths) {
     aborted(signal);
     if (!/\.(png|jpe?g|webp)$/i.test(source)) throw failure("imageUnsupported");
@@ -259,14 +282,52 @@ export async function importRecordImages(
     const inside = normalized.toLowerCase().startsWith(`${normalizedRoot.toLowerCase()}/`);
     const bytes = await readImageFile(io, source);
     aborted(signal);
-    (await decodeImage(bytes)).close();
+    const bitmap = await decodeImage(bytes);
+    const { width, height } = bitmap;
+    bitmap.close();
     aborted(signal);
     prepared.push({
       bytes,
       path: inside ? normalized.slice(normalizedRoot.length + 1) : undefined,
       label: normalized.split("/").at(-1) || "Image",
+      width,
+      height,
     });
   }
+  return prepared;
+}
+
+/** 从电脑里选几张图存进项目里的 directory；项目里本来就有的直接用原来的位置 */
+export async function importProjectImages(
+  root: string,
+  directory: string,
+  limit: number,
+  signal?: AbortSignal,
+  io: MediaFiles = desktopMedia,
+  choose: ChooseImages = chooseWithDialog,
+): Promise<ProjectImage[]> {
+  const prepared = await chooseCheckedImages(root, signal, io, choose, limit);
+  const images: ProjectImage[] = [];
+  for (const item of prepared) {
+    aborted(signal);
+    images.push(
+      item.path
+        ? { path: item.path, width: item.width, height: item.height, label: item.label }
+        : await storeProjectImage(root, directory, item.bytes, item.label, io, signal),
+    );
+  }
+  return images.filter((image, index) => images.findIndex((other) => other.path === image.path) === index);
+}
+
+/** 从电脑里选几张图挂到事项上 */
+export async function importRecordImages(
+  root: string,
+  record: NodeRecord,
+  signal?: AbortSignal,
+  io: MediaFiles = desktopMedia,
+  choose: ChooseImages = chooseWithDialog,
+): Promise<RecordLink[]> {
+  const prepared = await chooseCheckedImages(root, signal, io, choose, MAX_IMPORT);
   const links: RecordLink[] = [];
   for (const item of prepared) {
     aborted(signal);
@@ -285,6 +346,17 @@ function pngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   );
 }
 
+/** 把剪贴板里的图存进项目里的 directory；剪贴板里没有图给 undefined */
+export async function pasteProjectImage(
+  root: string,
+  directory: string,
+  signal?: AbortSignal,
+  io: MediaFiles = desktopMedia,
+): Promise<ProjectImage | undefined> {
+  const png = await readClipboardPng(signal);
+  return png && (await storeProjectImage(root, directory, png, "clipboard.png", io, signal));
+}
+
 /** 把剪贴板里的图存下来挂到事项上；剪贴板里没有图给 undefined */
 export async function pasteRecordImage(
   root: string,
@@ -292,6 +364,12 @@ export async function pasteRecordImage(
   signal?: AbortSignal,
   io: MediaFiles = desktopMedia,
 ): Promise<RecordLink | undefined> {
+  const png = await readClipboardPng(signal);
+  return png && (await storeRecordImage(root, record, png, "clipboard.png", io, signal));
+}
+
+/** 剪贴板里的图转成 PNG；没有图给 undefined */
+async function readClipboardPng(signal?: AbortSignal): Promise<Uint8Array | undefined> {
   aborted(signal);
   const { readImage } = await import("@tauri-apps/plugin-clipboard-manager");
   let image: Awaited<ReturnType<typeof readImage>>;
@@ -322,7 +400,7 @@ export async function pasteRecordImage(
     context.putImageData(new ImageData(new Uint8ClampedArray(bytes), width, height), 0, 0);
     const png = new Uint8Array(await (await pngBlob(canvas)).arrayBuffer());
     aborted(signal);
-    return await storeRecordImage(root, record, png, "clipboard.png", io, signal);
+    return png;
   } finally {
     canvas.width = canvas.height = 0;
     await image.close();
@@ -338,10 +416,37 @@ export async function loadRecordImagePreview(
 ): Promise<string> {
   const resolved = resolveRecordLinkPath(record.path, link.href);
   if (!resolved || resolved.fragment) throw failure("unsafeLink");
-  const bitmap = await decodeImage(await readImageFile(io, under(root, resolved.path)));
+  return loadProjectImagePreview(root, resolved.path, 640, io);
+}
+
+/** 相对项目文件夹的路径换成完整路径；绝对路径、带 ../ 跑到外面去的不认（路径是从文件里读来的，可能被改过） */
+function insideProject(root: string, path: string): string {
+  const parts = path.replace(/\\/g, "/").split("/");
+  if (!path || /^(?:[\\/]|[a-zA-Z]:)/.test(path) || parts.some((part) => part === "..")) throw failure("unsafeLink");
+  return under(root, path);
+}
+
+/** 项目里一张图的原样内容和格式，放上白板用 */
+export async function readProjectImage(
+  root: string,
+  path: string,
+  io: MediaFiles = desktopMedia,
+): Promise<{ bytes: Uint8Array; type: string; width: number; height: number }> {
+  const bytes = await readImageFile(io, insideProject(root, path));
+  return { bytes, ...imageMetadata(bytes) };
+}
+
+/** 项目里一张图缩到最长边 maxSide 的 PNG，data: 地址 */
+export async function loadProjectImagePreview(
+  root: string,
+  path: string,
+  maxSide = 640,
+  io: MediaFiles = desktopMedia,
+): Promise<string> {
+  const bitmap = await decodeImage(await readImageFile(io, insideProject(root, path)));
   const canvas = document.createElement("canvas");
   try {
-    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");

@@ -270,7 +270,8 @@ describe("macOS system menus (research menu)", () => {
       "researchFocusWorkspace",
       "researchToggleAIChat",
       "researchToggleFileManager",
-      "researchToggleInspiration",
+      "researchOpenInspiration",
+      "researchQuickCapture",
       "Separator",
       "researchToggleAlwaysOnTop",
     ]);
