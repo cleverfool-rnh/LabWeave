@@ -1893,3 +1893,12 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 很大的图（最长边超过 3000 像素）发到白板时，排版按图片节点最小 0.1 倍的缩放算，原来按更小的缩放排，图读出来后会压住旁边的图。
 - 文案：`research.inspiration.errors` 加 `badSource`、`invalid`。
 - 测试：`InspirationPanel.test.tsx` 加 1 条（出处不是 PDF 或笔记时不打开），`Inspiration.test.ts`、`InspirationLinks.test.ts`、`InspirationToBoard.test.ts` 各加 1 条；`InspirationToBoard.test.ts` 里假的「标回待整理」改成和真函数一样返回 Promise。
+
+### 153. 连线标注的字号（PR #9，2026-12-07）
+
+- 原来连线上的标注字号由画布自动定（跟着线宽），没法单独调。飞书上有人反馈后，bug 机器人提了 PR #9（`557aa655`）。
+- 合进来的部分（机器人写的）：连线多存一个 `labelFontSize`（没设过就照旧跟着线宽算），各种连线样式（直线、曲线、弧线、折线、多目标连线）和 SVG 导出都按它画标注；点在标注上也算点中这条线，标注放大以后伸出线外的部分也能点选；曲线样式的标注改放在曲线中点。转换连线类型（有向、无向、弧线）时带着字号。
+- 没要的部分：机器人把调字号的控件放在画布左下角状态条上，加减按钮每次差 1，能填的数几乎没有上限，和右键菜单里文本节点的「字号」不是一套。合并时去掉了 `edge-label-font-size.tsx` 和状态条上的改动。
+- 现在：右键选中的连线（有标注的），菜单里连线那一段最前面多一行「标注字号」，和文本节点的「字号」一样：框里显示当前字号、能直接填（6～512），点箭头展开常用字号，旁边两个按钮一档一档调，档位和文本节点相同。选了几条字号不同的线时框里留空。每次调整记一步撤销。
+- 代码：新文件 `app/src/core/research/EdgeLabelFontSize.ts`（选中的有标注的连线、显示的字号、设置、一档一档调）；`app/src/components/context-menu-content.tsx` 的 `FontSizeRow` 改成文本节点和连线标注共用，各自传读写的办法，只有文本节点的按钮提示快捷键（连线没有快捷键）。文案 `contextMenu.edgeLabelFontSize`。
+- 测试：`EdgeLabelFontSize.test.ts` 4 条；机器人加的 `Edge.test.ts` 两条（字号、点中放大后的标注）和 `StageManager.test.ts`、`stageMouseInteractionCore.test.ts` 的改动随合并带进来。

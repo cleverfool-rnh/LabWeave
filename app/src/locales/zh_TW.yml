@@ -151,6 +151,7 @@ contextMenu:
   textAlignRight: 右對齊
   fontSize: 字號
   fontSizeList: 常用字號
+  edgeLabelFontSize: 標註字號
   increaseFontSize: 增大字號
   decreaseFontSize: 減小字號
   textAlign: 文本對齊

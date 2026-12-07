@@ -1376,6 +1376,7 @@ contextMenu:
   textAlignRight: Align Right
   fontSize: Font Size
   fontSizeList: Common sizes
+  edgeLabelFontSize: Label Font Size
   increaseFontSize: Increase Font Size
   decreaseFontSize: Decrease Font Size
   textAlign: Text Alignment
