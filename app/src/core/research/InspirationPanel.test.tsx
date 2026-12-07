@@ -11,7 +11,9 @@ const mocks = vi.hoisted(() => ({
   drop: vi.fn(),
   reveal: vi.fn(async () => undefined),
   askAi: vi.fn(),
+  openDocument: vi.fn(async () => undefined),
 }));
+vi.mock("./DocumentTab", () => ({ openDocumentFile: mocks.openDocument }));
 // 页面下面读、改文件的代码是真的（Inspiration.ts），只把磁盘换成内存里的一张表
 vi.mock("./Inspiration", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./Inspiration")>();
@@ -88,6 +90,7 @@ vi.mock("./ResearchFolder", () => ({
 }));
 
 import { parseInspirations, serializeInspirations, type Inspiration } from "./Inspiration";
+import { openInspirationSource } from "./InspirationCard";
 import InspirationPage from "./InspirationPanel";
 
 const file = "/research/课题/.workbench/灵感库.json";
@@ -402,5 +405,19 @@ describe("InspirationPage", () => {
     expect(mocks.drop.mock.calls[0][0]).toBe("/research/课题");
     expect(mocks.drop.mock.calls[0][1].id).toBe("a");
     expect(mocks.drop.mock.calls[0].slice(2)).toEqual([800, 300]);
+  });
+
+  it("opens a PDF or note source only when the file really is one, never hands other files to the system", async () => {
+    await openInspirationSource({ kind: "pdf", ref: "论文/attention.pdf", title: "", page: 3 });
+    expect(mocks.openDocument).toHaveBeenCalledWith("论文/attention.pdf", { pdf: { page: 3 } });
+    mocks.openDocument.mockClear();
+    for (const source of [
+      { kind: "pdf" as const, ref: "/System/Applications/Calculator.app", title: "Attention is all you need" },
+      { kind: "markdown" as const, ref: "C:\\Windows\\System32\\calc.exe", title: "笔记" },
+      { kind: "pdf" as const, ref: "笔记/想法.md", title: "" },
+    ]) {
+      await expect(openInspirationSource(source)).rejects.toThrow("inspiration.badSource");
+    }
+    expect(mocks.openDocument).not.toHaveBeenCalled();
   });
 });

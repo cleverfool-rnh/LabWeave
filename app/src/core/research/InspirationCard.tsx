@@ -90,6 +90,7 @@ import { revealPlacedInspiration, sendInspirationToBoard } from "./InspirationTo
 import { importProjectImages, loadProjectImagePreview, pasteProjectImage } from "./NodeRecordMedia";
 import { askAiAboutQuote } from "./ReadingContext";
 import { ResearchFolder } from "./ResearchFolder";
+import { fileKindOf } from "./ResearchShell";
 
 /*
  * 灵感库里各处共用的小块：一张卡片、右边的详情、标签、出处那一行、缩略图。
@@ -331,6 +332,9 @@ export async function openInspirationSource(source: InspirationSource): Promise<
     await onOpenFile(URI.file(path), "Inspiration");
     return;
   }
+  // 出处是从灵感库文件里读的：核对它真是 PDF 或笔记再打开，别的文件交给系统打开就等于运行它
+  const kind = fileKindOf(path);
+  if (kind !== source.kind || (kind !== "pdf" && kind !== "markdown")) throw new Error("inspiration.badSource");
   const { openDocumentFile } = await import("./DocumentTab");
   await openDocumentFile(path, source.kind === "pdf" && source.page ? { pdf: { page: source.page } } : undefined);
 }

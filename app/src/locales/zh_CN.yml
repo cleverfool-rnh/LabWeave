@@ -4229,6 +4229,8 @@ research:
       tooManyImages: 一条灵感最多放 9 张图
       tooManyLinks: 一条灵感最多放 10 个链接
       badLink: 只认 http 和 https 开头的网址
+      badSource: 无法打开此出处：它不是 PDF 或笔记文件。
+      invalid: 这次修改有无法保存的内容（例如标签过长、时间点过大），未保存。
   nodeRecord:
     noProject: 请先选择项目文件夹，再记录任务和备注
     tasks:

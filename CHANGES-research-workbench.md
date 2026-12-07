@@ -1881,3 +1881,15 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 测试：
   - 新增：`Inspiration.test.ts` 21 条、`InspirationLinks.test.ts` 20 条、`InspirationToBoard.test.ts` 15 条、`InspirationPanel.test.tsx` 11 条。
   - 原有断言跟着改：`ResearchMenu.test.ts`、`native-macos-menu.test.ts`（「视图」菜单多两项）。
+
+### 152. 灵感库合进来时修的几处（2026-12-07）
+
+- 第 151 条（PR #11）合进 `main` 前审查发现的问题，单独一个提交修，原来的两个提交不动。
+- 点卡片上的出处：出处写着是 PDF 或笔记，就核对文件真是 PDF 或笔记再打开，对不上就提示「无法打开此出处」。原来只看灵感库文件里写的种类，文件里写一个程序的路径，点了就会交给系统运行。（`InspirationCard.tsx` 的 `openInspirationSource`）
+- 发到白板：网页出处和相关链接只有 `http`、`https` 开头的才生成链接节点。原来灵感库文件里写的 `file:` 等地址也会放上白板，在白板上双击就交给系统打开。（`InspirationToBoard.ts` 的 `webLinks`）
+- DOI 链接里 `%` 写坏了（`%zz`、末尾单个 `%`）时照原样显示。原来解码抛错，整个程序跳到出错页，存过这样的链接之后再打开还是出错。（`InspirationLinks.ts`）
+- 写灵感库文件前，按读的时候的规矩先查一遍，不通过就提示「这次修改有无法保存的内容」、不写。原来标签里有很多扩展区汉字或数学字母、时间点填了特别大的数时也会写进去，之后整份文件都会被判成坏的，什么都改不了。（`Inspiration.ts` 的 `mutate`）
+- 两处出错没提示的补上提示：「记一笔」提交时拆链接出错；找不到白板或节点时点「标回待整理」出错。
+- 很大的图（最长边超过 3000 像素）发到白板时，排版按图片节点最小 0.1 倍的缩放算，原来按更小的缩放排，图读出来后会压住旁边的图。
+- 文案：`research.inspiration.errors` 加 `badSource`、`invalid`。
+- 测试：`InspirationPanel.test.tsx` 加 1 条（出处不是 PDF 或笔记时不打开），`Inspiration.test.ts`、`InspirationLinks.test.ts`、`InspirationToBoard.test.ts` 各加 1 条；`InspirationToBoard.test.ts` 里假的「标回待整理」改成和真函数一样返回 Promise。

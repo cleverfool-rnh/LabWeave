@@ -135,6 +135,16 @@ describe("editing the inspiration library", () => {
     expect(writes).toEqual([]);
   });
 
+  it("does not write a change that the file could not be read back with", async () => {
+    const { io, writes } = memoryFiles();
+    // 30 个数学斜体字母：按字算没超 40，按 UTF-16 算是 60，读回来时会被判成坏文件
+    const tag = "𝑅".repeat(30);
+    await expect(addInspiration(root, { kind: "idea", text: "位置编码", tags: [tag] }, io)).rejects.toThrow(
+      "inspiration.invalid",
+    );
+    expect(writes).toEqual([]);
+  });
+
   it("keeps tags, images, a source and links with the card", async () => {
     const { io } = memoryFiles();
     const image = { path: ".workbench/灵感库附件/ab.png", width: 640, height: 360, alt: "" };

@@ -51,6 +51,12 @@ describe("recognising a link without going online", () => {
     expect(describeLink("https://openreview.net/forum?id=abc")!.paper).toBe(false);
   });
 
+  it("shows a DOI with a broken % escape as written instead of throwing", () => {
+    expect(describeLink("https://doi.org/10.1234/abc%zz")!.detail).toBe("10.1234/abc%zz");
+    expect(describeLink("https://doi.org/10.1000/100%")!.detail).toBe("10.1000/100%");
+    expect(describeLink("https://doi.org/10.1000/a%2Fb")!.detail).toBe("10.1000/a/b");
+  });
+
   it("only accepts http and https", () => {
     for (const text of ["file:///C:/secret.txt", "javascript:alert(1)", "ftp://example.com", "not a link"]) {
       expect(parseWebUrl(text)).toBeUndefined();
