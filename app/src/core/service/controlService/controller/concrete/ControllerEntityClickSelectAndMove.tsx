@@ -1,4 +1,5 @@
 import { findEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
+import { findTaskRing } from "@/core/research/TaskRing";
 import { applyDragPlacement, findOverlappedEntities, planDragPlacement } from "@/core/research/OverlapResolver";
 import {
   applyDrop,
@@ -97,6 +98,10 @@ export class ControllerEntityClickSelectAndMoveClass extends ControllerClass {
     }
     // 端点圆点画在图片上，按住它是拖端点，不是选中、拖动图片
     if (findEndpointHandle(this.project, pressWorldLocation)) {
+      return;
+    }
+    // 进度环画在卡片的边上，点它是看这张卡片的任务，不是选中、拖动卡片
+    if (findTaskRing(this.project, pressWorldLocation)) {
       return;
     }
 

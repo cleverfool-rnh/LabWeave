@@ -81,7 +81,7 @@ function fakeIo(replies: string[], failWrite?: (path: string) => boolean) {
 
 async function someMaterials() {
   const materials = collectReportMaterials();
-  materials.add({ path: "节点：2026-11-21 组会", label: "这次想讲的", text: "这周主要试了 B 方法" });
+  materials.add({ path: "阶段：2026-11-21 组会", label: "这次想讲的", text: "这周主要试了 B 方法" });
   const card = materials.add({
     path: "白板.prg#c1",
     label: "【进展】B 方法的结果",
@@ -157,8 +157,8 @@ describe("checking what the AI wrote", () => {
 
   it("only counts a mismatch that points at both a hand-written note and something else", () => {
     const mixed = [
-      { id: "S1", path: "进展记录/x.md", label: "【手记·进展】跑通了", text: "跑通了", byHand: true },
-      { id: "S2", path: "进展记录/x.md", label: "【手记·待办】换损失函数", text: "换损失函数（还没做）", byHand: true },
+      { id: "S1", path: "进展记录/x.md", label: "【手记·任务·已完成】跑通了", text: "跑通了", byHand: true },
+      { id: "S2", path: "进展记录/x.md", label: "【手记·任务·未完成】换损失函数", text: "换损失函数", byHand: true },
       { id: "S3", path: "白板.prg#c1", label: "B 方法的结果", text: "边界条件会炸" },
     ];
     const withConflicts = (conflicts: unknown) =>
@@ -203,7 +203,7 @@ describe("what the AI is told", () => {
 
   it("asks for mismatches to be listed apart when the user's hand-written notes are among the materials", () => {
     const materials = collectReportMaterials();
-    materials.add({ path: "进展记录/x.md", label: "【手记·进展】跑通了", text: "跑通了", byHand: true });
+    materials.add({ path: "进展记录/x.md", label: "【手记·任务·已完成】跑通了", text: "跑通了", byHand: true });
     materials.add({ path: "白板.prg#c1", label: "B 方法的结果", text: "边界条件会炸" });
     const prompt = reportPrompt(materials.done(), { meta });
     expect(prompt).toContain("conflicts:[{text:string,sourceIds:string[]}]");
@@ -246,7 +246,7 @@ describe("generating a report", () => {
       title: "2026-11-21 组会",
       snapshot: "2026-11-21 1030",
       used: [{ id: "S2", path: "白板.prg#c1", label: "【进展】B 方法的结果" }],
-      unused: [{ id: "S1", path: "节点：2026-11-21 组会", label: "这次想讲的" }],
+      unused: [{ id: "S1", path: "阶段：2026-11-21 组会", label: "这次想讲的" }],
     });
     expect(files.get(`${folder}/汇报.pptx`)!.slice(0, 2)).toEqual(new Uint8Array([80, 75]));
   });
@@ -255,7 +255,7 @@ describe("generating a report", () => {
     const materials = collectReportMaterials();
     const note = materials.add({
       path: "进展记录/2026-11-21 组会.md",
-      label: "【手记·进展】跑通了 B 方法",
+      label: "【手记·任务·已完成】跑通了 B 方法",
       text: "跑通了",
       link: "../../进展记录/2026-11-21%20组会.md",
       byHand: true,
@@ -276,8 +276,8 @@ describe("generating a report", () => {
       [
         "## 两边对不上的地方",
         "",
-        "- 手记「跑通了 B 方法」关联的卡片「结果」已经不在白板上了 [S1 【手记·进展】跑通了 B 方法](../../进展记录/2026-11-21%20组会.md)",
-        "- 手记说跑通了，卡片上写的是边界条件会炸 [S1 【手记·进展】跑通了 B 方法](../../进展记录/2026-11-21%20组会.md) · [S2 B 方法的结果](rwb://c1)",
+        "- 手记「跑通了 B 方法」关联的卡片「结果」已经不在白板上了 [S1 【手记·任务·已完成】跑通了 B 方法](../../进展记录/2026-11-21%20组会.md)",
+        "- 手记说跑通了，卡片上写的是边界条件会炸 [S1 【手记·任务·已完成】跑通了 B 方法](../../进展记录/2026-11-21%20组会.md) · [S2 B 方法的结果](rwb://c1)",
         "",
         "## 材料来源",
       ].join("\n"),

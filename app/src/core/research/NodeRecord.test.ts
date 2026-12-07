@@ -2,35 +2,42 @@ import { describe, expect, it, vi } from "vitest";
 import {
   appendRecordItem,
   appendRecordMarkdown,
+  cardLabel,
   CURRENT_RECORD,
   displayRecordItem,
   displayRecordLink,
   ensureNodeRecord,
+  groupItems,
   hasOwnTitle,
+  linkedCards,
   listSealedRecords,
   loadNodeRecord,
+  matchesRecordFilter,
   parseNodeRecord,
   recordPath,
   recordTemplate,
   resolveRecordLinkPath,
+  sameBoard,
   saveRecordMarkdown,
   sealMarkdown,
   sealNodeRecord,
-  sectionItems,
   setRecordItemDone,
+  splitByTags,
   summarizeRecordItem,
   toggleRecordMarkdown,
   updateRecordItem,
   updateRecordItemSummary,
   updateRecordMarkdownItem,
   updateRecordMarkdownSummary,
+  upgradeRecordMarkdown,
   type RecordFiles,
+  type RecordGroup,
   type RecordItemUpdate,
 } from "./NodeRecord";
 
 const root = "/research/课题";
 const currentFile = `${root}/进展记录/进行中.md`;
-const TEMPLATE = "# 进展记录 · 进行中\n\n## 进展\n\n## 待办\n\n## 问题与决定\n\n## 下一步\n";
+const TEMPLATE = "# 进展记录 · 进行中\n\n## 任务\n\n## 备注\n";
 
 /** 假的磁盘：路径 → 内容 */
 function memoryFiles(initial: Record<string, string> = {}) {
@@ -48,6 +55,7 @@ function memoryFiles(initial: Record<string, string> = {}) {
 const record = (markdown: string, name = CURRENT_RECORD) =>
   parseNodeRecord({ name, path: recordPath(name), markdown, revision: "" });
 
+/** 2026-12 以前写的一份：还是四节 */
 const WEEK = `# 进展记录 · 进行中
 
 ## 进展
@@ -72,13 +80,72 @@ const WEEK = `# 进展记录 · 进行中
 `;
 
 describe("a record as Markdown", () => {
-  it("starts from four empty sections, in a file named after the node", () => {
+  it("starts from two empty sections, in a file named after the stage", () => {
     expect(recordTemplate(CURRENT_RECORD)).toBe(TEMPLATE);
     expect(recordPath(CURRENT_RECORD)).toBe("进展记录/进行中.md");
     expect(recordPath('2026/11/21: "组会"? ')).toBe("进展记录/2026-11-21- -组会--.md");
   });
 
-  it("reads items with their state, title, details, links and pictures, and leaves the rest alone", () => {
+  it("reads tasks and notes with their state, tags, links and pictures", () => {
+    const parsed = record(
+      [
+        "# 进展记录 · 进行中",
+        "",
+        "## 任务",
+        "",
+        "- [ ] 同分布数据上重跑两组对比 #实验 [纹理分支 F1 +4.2%](<../白板.prg#node=c1>)",
+        "  先跑小的那组 #数据/清洗",
+        "- [x] 整理基线误判样例 #实验 #实验",
+        "- 没带勾选框的任务是未完成",
+        "",
+        "## 备注",
+        "",
+        "- 组会意见：先不扩数据集 #组会",
+        "- [x] 备注没有完成不完成",
+        "",
+      ].join("\n"),
+    );
+    expect(parsed.items.map(({ kind, done, tags, text }) => ({ kind, done, tags, text }))).toEqual([
+      {
+        kind: "task",
+        done: false,
+        tags: ["实验", "数据/清洗"],
+        text: "同分布数据上重跑两组对比 #实验 纹理分支 F1 +4.2%\n先跑小的那组 #数据/清洗",
+      },
+      { kind: "task", done: true, tags: ["实验"], text: "整理基线误判样例 #实验 #实验" },
+      { kind: "task", done: false, tags: [], text: "没带勾选框的任务是未完成" },
+      { kind: "note", done: false, tags: ["组会"], text: "组会意见：先不扩数据集 #组会" },
+      { kind: "note", done: false, tags: [], text: "备注没有完成不完成" },
+    ]);
+    expect(parsed.items[0].links).toEqual([{ label: "纹理分支 F1 +4.2%", href: "../白板.prg#node=c1" }]);
+    // 标签不进提炼出来的标题
+    expect(parsed.items[0].summary).toBe("同分布数据上重跑两组对比");
+    expect(summarizeRecordItem("#实验")).toBe("#实验");
+  });
+
+  it("only takes a tag where one was meant", () => {
+    const tags = (line: string) => record(`## 任务\n\n${line}\n`).items[0].tags;
+    expect(tags("- [ ] 行首 #a_1 中间#不算 句尾 #b-2")).toEqual(["a_1", "b-2"]);
+    // 纯数字的不算；链接的名字和地址、图片、行内代码里的都不算
+    expect(tags("- [ ] 第 #3 条 #2026计划")).toEqual(["2026计划"]);
+    expect(
+      tags("- [ ] [卡片 #名字](<../白板 #甲.prg#node=c1>) [[笔记 #乙|别名 #丙]] ![图 #丁](<../图 #戊.png>) `x #代码`"),
+    ).toEqual([]);
+    expect(tags("- [ ] **带标题 #x** — 内容 #y")).toEqual(["x", "y"]);
+  });
+
+  it("cuts a sentence at its tags so they can be shown lighter, leaving any other # alone", () => {
+    expect(splitByTags("重跑对比 #实验 第 #3 组 #组会", ["实验", "组会"])).toEqual([
+      { text: "重跑对比 ", tag: false },
+      { text: "#实验", tag: true },
+      { text: " 第 #3 组 ", tag: false },
+      { text: "#组会", tag: true },
+    ]);
+    expect(splitByTags("没有标签的一句 #别的", [])).toEqual([{ text: "没有标签的一句 #别的", tag: false }]);
+    expect(splitByTags("", ["实验"])).toEqual([{ text: "", tag: false }]);
+  });
+
+  it("reads the four sections of an older file as tasks and notes, and leaves the rest alone", () => {
     const parsed = record(
       [
         "---",
@@ -117,14 +184,15 @@ describe("a record as Markdown", () => {
         "",
       ].join("\n"),
     );
-    expect(parsed.items.map(({ section, done, text }) => ({ section, done, text }))).toEqual([
-      { section: "done", done: true, text: "在小数据上跑通了 结果\n第二行的细节" },
-      { section: "done", done: true, text: "没带勾选框的也算做完" },
-      { section: "todo", done: false, text: "换损失函数再跑一遍" },
-      { section: "todo", done: true, text: "读完那篇综述" },
-      { section: "notes", done: false, text: "边界条件会炸" },
-      { section: "notes", done: false, text: "决定先不管三维的情况" },
-      { section: "next", done: false, text: "试试 C 方法" },
+    // 进展：已完成的任务；待办、下一步：任务；问题与决定：带勾选框的是任务，不带的是备注
+    expect(parsed.items.map(({ kind, done, text }) => ({ kind, done, text }))).toEqual([
+      { kind: "task", done: true, text: "在小数据上跑通了 结果\n第二行的细节" },
+      { kind: "task", done: true, text: "没带勾选框的也算做完" },
+      { kind: "task", done: false, text: "换损失函数再跑一遍" },
+      { kind: "task", done: true, text: "读完那篇综述" },
+      { kind: "task", done: false, text: "边界条件会炸" },
+      { kind: "note", done: false, text: "决定先不管三维的情况" },
+      { kind: "task", done: false, text: "试试 C 方法" },
     ]);
     expect(parsed.items[0]).toMatchObject({
       summary: "跑通 B 方法",
@@ -133,7 +201,7 @@ describe("a record as Markdown", () => {
     });
     // 没写标题的，标题是从内容里提炼的；短的就是它自己
     expect(parsed.items[2].summary).toBe("换损失函数再跑一遍");
-    expect(summarizeRecordItem("换损失函数再跑一遍", "todo")).toBe("换损失函数再跑一遍");
+    expect(summarizeRecordItem("换损失函数再跑一遍")).toBe("换损失函数再跑一遍");
     // 挂在末尾的关联链接不算进标题；整条只有一个链接的还是用它的名字
     const linked = record(
       "## 进展\n\n- [x] 对比了两种取法 [边界条件怎么取](<../白板.prg#node=c1>) [综述](<../论文/review.pdf>)\n- [x] [综述](<../论文/review.pdf>)\n",
@@ -144,34 +212,135 @@ describe("a record as Markdown", () => {
     ]);
   });
 
-  it("adds an item at the end of its section, with a checkbox to tick later", () => {
-    const todo = appendRecordMarkdown(TEMPLATE, "todo", "换损失函数再跑一遍");
-    expect(todo).toBe(
-      "# 进展记录 · 进行中\n\n## 进展\n\n## 待办\n\n- [ ] 换损失函数再跑一遍\n\n## 问题与决定\n\n## 下一步\n",
-    );
-    const more = appendRecordMarkdown(todo, "todo", "读综述\n先读第三节", {
+  it("adds a task with a checkbox to tick later, and a note without one", () => {
+    const task = appendRecordMarkdown(TEMPLATE, "task", "换损失函数再跑一遍");
+    expect(task).toBe("# 进展记录 · 进行中\n\n## 任务\n\n- [ ] 换损失函数再跑一遍\n\n## 备注\n");
+    const more = appendRecordMarkdown(task, "task", "读综述 #文献\n先读第三节", {
       label: "综述",
       href: "../论文/review.pdf#page=3",
     });
     expect(more).toContain(
-      "## 待办\n\n- [ ] 换损失函数再跑一遍\n- [ ] 读综述 [综述](<../论文/review.pdf#page=3>)\n  先读第三节\n\n## 问题与决定",
+      "## 任务\n\n- [ ] 换损失函数再跑一遍\n- [ ] 读综述 #文献 [综述](<../论文/review.pdf#page=3>)\n  先读第三节\n\n## 备注",
     );
-    // 做完的直接是勾上的；问题也带勾选框，解决了再勾
-    expect(appendRecordMarkdown(TEMPLATE, "done", "跑通了 B 方法")).toContain(
-      "## 进展\n\n- [x] 跑通了 B 方法\n\n## 待办",
+    expect(record(more).items[1].tags).toEqual(["文献"]);
+    expect(appendRecordMarkdown(TEMPLATE, "note", "组会意见：先不扩数据集")).toBe(
+      `${TEMPLATE}\n- 组会意见：先不扩数据集\n`,
     );
-    expect(appendRecordMarkdown(TEMPLATE, "notes", "边界条件会炸")).toContain("- [ ] 边界条件会炸\n\n## 下一步");
-    expect(appendRecordMarkdown(TEMPLATE, "next", "试试 C 方法")).toBe(`${TEMPLATE}\n- [ ] 试试 C 方法\n`);
-    expect(appendRecordMarkdown(TEMPLATE, "todo", "   ")).toBe(TEMPLATE);
+    // 任务可以记下来就是已完成的
+    expect(appendRecordMarkdown(TEMPLATE, "task", "跑通了 B 方法", undefined, { done: true })).toContain(
+      "## 任务\n\n- [x] 跑通了 B 方法\n\n## 备注",
+    );
+    expect(appendRecordMarkdown(TEMPLATE, "task", "   ")).toBe(TEMPLATE);
   });
 
   it("keeps everything else byte for byte: front matter, other sections, Windows line endings", () => {
     const mine = "---\r\ntags: [记录]\r\n---\r\n# 我自己起的标题\r\n\r\n## 备忘\r\n\r\n周四和导师对一下\r\n";
-    const added = appendRecordMarkdown(mine, "todo", "换损失函数");
-    // 文件里还没有「待办」这一节：在文末新开
-    expect(added).toBe(`${mine}\r\n## 待办\r\n\r\n- [ ] 换损失函数\r\n`);
+    const added = appendRecordMarkdown(mine, "task", "换损失函数");
+    // 文件里还没有「任务」这一节：在文末新开
+    expect(added).toBe(`${mine}\r\n## 任务\r\n\r\n- [ ] 换损失函数\r\n`);
     const ticked = toggleRecordMarkdown(record(added), record(added).items[0].id, true);
-    expect(ticked).toBe(`${mine}\r\n## 待办\r\n\r\n- [x] 换损失函数\r\n`);
+    expect(ticked).toBe(`${mine}\r\n## 任务\r\n\r\n- [x] 换损失函数\r\n`);
+    // 没有旧的四节就不去动它
+    expect(upgradeRecordMarkdown(ticked)).toBe(ticked);
+  });
+
+  it("merges the four old sections into two, keeping every item and whatever else the file holds", () => {
+    const old = [
+      "---",
+      "tags: [记录]",
+      "---",
+      "# 进展记录 · 进行中",
+      "",
+      "开头自己写的一段话",
+      "",
+      "## 进展",
+      "",
+      "- [x] **跑通 B 方法** — 在小数据上跑通了 [结果](<../白板.prg#node=c1>)",
+      "  第二行的细节",
+      "",
+      "  ![曲线](图片/a.png)",
+      "- 没带勾选框的也算做完",
+      "",
+      "## 待办",
+      "",
+      "- [ ] 换损失函数再跑一遍 #实验",
+      "> 夹在中间的一句引用",
+      "- [x] 读完那篇综述",
+      "",
+      "## 问题与决定",
+      "",
+      "- [ ] 边界条件会炸",
+      "- 决定先不管三维的情况",
+      "",
+      "## 备忘",
+      "",
+      "周四和导师对一下",
+      "",
+      "## 下一步",
+      "",
+      "- 整理实验记录",
+      "",
+    ].join("\n");
+    const upgraded = upgradeRecordMarkdown(old);
+    expect(upgraded).toBe(
+      [
+        "---",
+        "tags: [记录]",
+        "---",
+        "# 进展记录 · 进行中",
+        "",
+        "开头自己写的一段话",
+        "",
+        "## 任务",
+        "",
+        "- [x] **跑通 B 方法** — 在小数据上跑通了 [结果](<../白板.prg#node=c1>)",
+        "  第二行的细节",
+        "",
+        "  ![曲线](图片/a.png)",
+        "- [x] 没带勾选框的也算做完",
+        "- [ ] 换损失函数再跑一遍 #实验",
+        "- [x] 读完那篇综述",
+        "- [ ] 边界条件会炸",
+        "- [ ] 整理实验记录",
+        "",
+        "## 备注",
+        "",
+        "- 决定先不管三维的情况",
+        "",
+        "## 备忘",
+        "",
+        "周四和导师对一下",
+        "",
+        "## 其他",
+        "",
+        "> 夹在中间的一句引用",
+        "",
+      ].join("\n"),
+    );
+    // 一条不少，每条是什么、完成没有都和转之前读出来的一样
+    const brief = (markdown: string) =>
+      record(markdown)
+        .items.map(({ kind, done, text, summary, tags, links, images }) => ({
+          kind,
+          done,
+          text,
+          summary,
+          tags,
+          links,
+          images,
+        }))
+        .sort((a, b) => a.text.localeCompare(b.text));
+    expect(brief(upgraded)).toEqual(brief(old));
+    expect(record(old).items).toHaveLength(7);
+    // 转过一次就不再动；Windows 换行照旧
+    expect(upgradeRecordMarkdown(upgraded)).toBe(upgraded);
+    expect(upgradeRecordMarkdown(old.replace(/\n/g, "\r\n"))).toBe(upgraded.replace(/\n/g, "\r\n"));
+    // 在旧文件末尾新开的「任务」一节也并进来
+    const mixed = appendRecordMarkdown(WEEK, "task", "新记的一条");
+    expect(mixed.endsWith("\n## 任务\n\n- [ ] 新记的一条\n")).toBe(true);
+    expect(upgradeRecordMarkdown(mixed)).toBe(
+      "# 进展记录 · 进行中\n\n## 任务\n\n- [x] 跑通了 B 方法\n- [ ] 换损失函数再跑一遍\n  要先看梯度\n- [x] 读完那篇综述\n- [ ] 边界条件会炸\n- [ ] 试试 C 方法\n- [ ] 整理实验记录\n- [ ] 新记的一条\n\n## 备注\n\n- 决定先不管三维的情况\n",
+    );
   });
 
   it("ticks and unticks an item, giving a plain bullet a checkbox", () => {
@@ -214,6 +383,57 @@ describe("a record as Markdown", () => {
       expect(resolveRecordLinkPath(from, outside)).toBeUndefined();
     }
   });
+
+  it("tells which cards an item is linked to, and filters the list by tag and by card", () => {
+    const record = parseNodeRecord({
+      name: CURRENT_RECORD,
+      path: recordPath(CURRENT_RECORD),
+      revision: "",
+      markdown: [
+        "# 进展记录 · 进行中",
+        "",
+        "## 任务",
+        "",
+        "- [ ] 重跑两组对比 #实验 [纹理分支](../白板.prg#node=c1) [基线](../白板.prg#node=c2)",
+        "- [ ] 画示意图 #写作 [另一块的卡片](<../子目录/别的 白板.prg#node=c1>)",
+        "- [x] 读完综述 #写作 [综述第 3 页](../论文/综述.pdf#page=3) [整块白板](../白板.prg)",
+        "",
+        "## 备注",
+        "",
+        "- 组会意见：先不扩数据集 [纹理分支](../白板.prg#node=c1)",
+        "",
+      ].join("\n"),
+    });
+    const [compare, sketch, survey, advice] = record.items;
+    // 一条可以关联几张卡片；只指到白板或论文、没指到卡片的不算
+    expect(linkedCards(record, compare)).toEqual([
+      { board: "白板.prg", card: "c1" },
+      { board: "白板.prg", card: "c2" },
+    ]);
+    expect(linkedCards(record, sketch)).toEqual([{ board: "子目录/别的 白板.prg", card: "c1" }]);
+    expect(linkedCards(record, survey)).toEqual([]);
+
+    const kept = (filter: Parameters<typeof matchesRecordFilter>[2]) =>
+      record.items.filter((item) => matchesRecordFilter(record, item, filter));
+    expect(kept({})).toHaveLength(4);
+    expect(kept({ tag: "写作" })).toEqual([sketch, survey]);
+    // 编号一样、白板不一样的不算；任务和备注都留
+    expect(kept({ scope: { board: "白板.prg", cards: ["c1"] } })).toEqual([compare, advice]);
+    expect(kept({ scope: { board: "白板.prg", cards: ["c2", "c9"] } })).toEqual([compare]);
+    expect(kept({ tag: "实验", scope: { board: "白板.prg", cards: ["c1"] } })).toEqual([compare]);
+    expect(kept({ tag: "写作", scope: { board: "白板.prg", cards: ["c1"] } })).toEqual([]);
+    // Windows 上白板路径的斜杠和大小写可能和记录里写的不一样
+    expect(kept({ scope: { board: "子目录\\别的 白板.PRG", cards: ["c1"] } })).toEqual([sketch]);
+    expect(sameBoard("a/B.prg", "A\\b.prg")).toBe(true);
+    expect(sameBoard("a/b.prg", "a/c.prg")).toBe(false);
+  });
+
+  it("names a card by its first line, cut short when it is long", () => {
+    expect(cardLabel({ text: "  纹理分支 F1 +4.2%\n第二行" })).toBe("纹理分支 F1 +4.2%");
+    expect(cardLabel({ text: "长".repeat(40) })).toBe(`${"长".repeat(30)}…`);
+    expect(cardLabel({ uuid: "图片没有字" })).toBe("");
+    expect(cardLabel(undefined)).toBe("");
+  });
 });
 
 describe("reading and saving a record", () => {
@@ -231,14 +451,14 @@ describe("reading and saving a record", () => {
   it("adds and ticks items through to the file", async () => {
     const { disk, io } = memoryFiles();
     const empty = await ensureNodeRecord(root, CURRENT_RECORD, io);
-    const added = await appendRecordItem(root, empty, "todo", "换损失函数再跑一遍", undefined, undefined, io);
+    const added = await appendRecordItem(root, empty, "task", "换损失函数再跑一遍", undefined, undefined, io);
     expect(disk.get(currentFile)).toContain("- [ ] 换损失函数再跑一遍");
     const ticked = await setRecordItemDone(root, added, added.items[0].id, true, io);
     expect(disk.get(currentFile)).toContain("- [x] 换损失函数再跑一遍");
     expect(ticked.items[0].done).toBe(true);
     // 关联的东西只能是项目里面的
     await expect(
-      appendRecordItem(root, ticked, "done", "看了一篇", { label: "外面的", href: "../../x.pdf" }, undefined, io),
+      appendRecordItem(root, ticked, "note", "看了一篇", { label: "外面的", href: "../../x.pdf" }, undefined, io),
     ).rejects.toThrow("nodeRecord.unsafeLink");
   });
 
@@ -254,7 +474,7 @@ describe("reading and saving a record", () => {
     const fresh = (await loadNodeRecord(root, CURRENT_RECORD, io))!;
     await setRecordItemDone(root, fresh, fresh.items[1].id, true, io);
     expect(disk.get(currentFile)).toContain("- [x] 换损失函数再跑一遍");
-    expect(disk.get(currentFile)).toContain("- 在 Obsidian 里加的一行");
+    expect(disk.get(currentFile)).toContain("在 Obsidian 里加的一行");
     // 两边同时新建：后到的不盖掉先到的
     const racing = memoryFiles();
     const missing = { ...record(""), revision: "" };
@@ -279,7 +499,7 @@ describe("reading and saving a record", () => {
       }),
     };
     const loaded = (await loadNodeRecord(root, CURRENT_RECORD, guarded))!;
-    await appendRecordItem(root, loaded, "done", "跑通了", undefined, undefined, guarded);
+    await appendRecordItem(root, loaded, "task", "跑通了", undefined, undefined, guarded);
     expect(steps).toEqual([`占住 ${currentFile}`, "写", "放开"]);
     // 编辑器正忙：不写
     const busy: RecordFiles = {
@@ -290,21 +510,40 @@ describe("reading and saving a record", () => {
     };
     const before = disk.get(currentFile);
     const again = (await loadNodeRecord(root, CURRENT_RECORD, busy))!;
-    await expect(appendRecordItem(root, again, "done", "又一条", undefined, undefined, busy)).rejects.toThrow(
+    await expect(appendRecordItem(root, again, "task", "又一条", undefined, undefined, busy)).rejects.toThrow(
       "nodeRecord.documentBusy",
     );
     expect(disk.get(currentFile)).toBe(before);
   });
 
-  it("shows finished to-dos and next steps under progress, and leaves the open ones where they are", () => {
+  it("lists open tasks, completed tasks and notes as three groups, whichever section they were written in", () => {
     const parsed = record(WEEK.replace("- [ ] 试试 C 方法", "- [x] 试试 C 方法"));
-    const texts = (section: "done" | "todo" | "notes" | "next") =>
-      sectionItems(parsed, section).map((item) => item.text.split("\n")[0]);
-    expect(texts("done")).toEqual(["跑通了 B 方法", "读完那篇综述", "试试 C 方法"]);
-    expect(texts("todo")).toEqual(["换损失函数再跑一遍"]);
-    expect(texts("notes")).toEqual(["边界条件会炸", "决定先不管三维的情况"]);
-    expect(texts("next")).toEqual(["整理实验记录"]);
-    expect(sectionItems(null, "todo")).toEqual([]);
+    const texts = (group: RecordGroup) => groupItems(parsed, group).map((item) => item.text.split("\n")[0]);
+    expect(texts("finished")).toEqual(["跑通了 B 方法", "读完那篇综述", "试试 C 方法"]);
+    expect(texts("open")).toEqual(["换损失函数再跑一遍", "边界条件会炸", "整理实验记录"]);
+    expect(texts("note")).toEqual(["决定先不管三维的情况"]);
+    expect(groupItems(null, "open")).toEqual([]);
+  });
+
+  it("turns an older 进行中 into the two sections the first time it is written to, and never a sealed one", async () => {
+    const sealedFile = `${root}/进展记录/2026-11-21 组会.md`;
+    const sealedText = WEEK.replace("# 进展记录 · 进行中", "# 进展记录 · 2026-11-21 组会");
+    const { disk, io } = memoryFiles({ [currentFile]: WEEK, [sealedFile]: sealedText });
+    // 只是读不会改文件
+    const loaded = (await loadNodeRecord(root, CURRENT_RECORD, io))!;
+    expect(disk.get(currentFile)).toBe(WEEK);
+    const saved = await setRecordItemDone(root, loaded, loaded.items[1].id, true, io);
+    expect(disk.get(currentFile)).toBe(
+      "# 进展记录 · 进行中\n\n## 任务\n\n- [x] 跑通了 B 方法\n- [x] 换损失函数再跑一遍\n  要先看梯度\n- [x] 读完那篇综述\n- [ ] 边界条件会炸\n- [ ] 试试 C 方法\n- [ ] 整理实验记录\n\n## 备注\n\n- 决定先不管三维的情况\n",
+    );
+    // 存完拿到的是转过以后的那一份，接着改不会对不上
+    expect(saved.items).toHaveLength(7);
+    await appendRecordItem(root, saved, "note", "新记的备注", undefined, undefined, io);
+    expect(disk.get(currentFile)!.endsWith("## 备注\n\n- 决定先不管三维的情况\n- 新记的备注\n")).toBe(true);
+    // 封存的旧文件：再总结一次补东西进去，原来的四节不动
+    const sealed = (await loadNodeRecord(root, "2026-11-21 组会", io))!;
+    await saveRecordMarkdown(root, sealed, `${sealedText}\n- 补的一行\n`, io);
+    expect(disk.get(sealedFile)).toBe(`${sealedText}\n- 补的一行\n`);
   });
 
   it("lists the sealed records, most recent first", async () => {
@@ -321,59 +560,77 @@ describe("reading and saving a record", () => {
   });
 });
 
-describe("freezing a node", () => {
+describe("sealing a stage", () => {
+  // 封存旧的四节文件以后新开的「进行中」：已经是两节，旧文件里没带勾选框的任务补上了勾选框
   const NEXT = `# 进展记录 · 进行中
 
-## 进展
-
-## 待办
+## 任务
 
 - [ ] 换损失函数再跑一遍
   要先看梯度
+- [ ] 边界条件会炸
 - [ ] 试试 C 方法
 - [ ] 整理实验记录
 
-## 问题与决定
+## 备注
+`;
+  const NOW = `# 进展记录 · 进行中
 
-- [ ] 边界条件会炸
+## 任务
 
-## 下一步
+- [x] 整理基线误判样例
+- [ ] 同分布数据上重跑两组对比 #实验
+  先跑小的那组
+- [ ] 画一张对比图
+
+## 备注
+
+- 组会意见：先不扩数据集
 `;
 
-  it("seals everything into the node, and carries what is still open into a fresh record", () => {
+  it("seals everything into the stage, and carries only the tasks that are not completed", () => {
+    const { sealed, next } = sealMarkdown(NOW, undefined, "2026-12-05 组会");
+    expect(sealed).toBe(NOW.replace("# 进展记录 · 进行中", "# 进展记录 · 2026-12-05 组会"));
+    // 已完成的任务和备注留在封存里
+    expect(next).toBe(
+      "# 进展记录 · 进行中\n\n## 任务\n\n- [ ] 同分布数据上重跑两组对比 #实验\n  先跑小的那组\n- [ ] 画一张对比图\n\n## 备注\n",
+    );
+  });
+
+  it("seals an older four-section file as it is, and starts the fresh record in two sections", () => {
     const { sealed, next } = sealMarkdown(WEEK, undefined, "2026-11-21 组会");
     expect(sealed).toBe(WEEK.replace("# 进展记录 · 进行中", "# 进展记录 · 2026-11-21 组会"));
-    // 没勾的待办、没勾的问题带过去；「下一步」变成待办；做完的、没带勾选框的决定留在封存里
+    // 没完成的待办、带勾选框没勾的问题、「下一步」带过去；做完的、没带勾选框的决定留在封存里
     expect(next).toBe(NEXT);
   });
 
-  it("freezing the same node again adds what is new and updates what changed, without duplicates", () => {
+  it("sealing the same stage again adds what is new and updates what changed, without duplicates", () => {
     const first = sealMarkdown(WEEK, undefined, "2026-11-21 组会");
-    // 下午接着干：勾掉一条带过来的待办，新记一条进展，在自己加的一节里写了一句
+    // 下午接着干：勾掉一条带过来的任务，新记一条已完成的任务和一条备注，在自己加的一节里写了一句
     const afternoon = first.next
-      .replace("## 进展\n", "## 进展\n\n- [x] 下午又跑了一组对照\n")
       .replace("- [ ] 换损失函数再跑一遍", "- [x] 换损失函数再跑一遍")
+      .replace("- [ ] 整理实验记录\n", "- [ ] 整理实验记录\n- [x] 下午又跑了一组对照\n")
+      .replace("## 备注\n", "## 备注\n\n- 下午和导师对了一下\n")
       .concat("\n## 备忘\n\n周四和导师对一下\n");
     const second = sealMarkdown(afternoon, first.sealed, "2026-11-21 组会");
 
     const sealed = record(second.sealed, "2026-11-21 组会");
-    expect(
-      sealed.items.map(({ section, done, text }) => `${section} ${done ? "✓" : "·"} ${text.split("\n")[0]}`),
-    ).toEqual([
-      "done ✓ 跑通了 B 方法",
-      "done ✓ 下午又跑了一组对照",
-      "todo ✓ 换损失函数再跑一遍",
-      "todo ✓ 读完那篇综述",
-      "notes · 边界条件会炸",
-      "notes · 决定先不管三维的情况",
-      "next · 试试 C 方法",
-      "next · 整理实验记录",
+    expect(sealed.items.map(({ kind, done, text }) => `${kind} ${done ? "✓" : "·"} ${text.split("\n")[0]}`)).toEqual([
+      "task ✓ 跑通了 B 方法",
+      "task ✓ 换损失函数再跑一遍",
+      "task ✓ 读完那篇综述",
+      "task · 边界条件会炸",
+      "note · 决定先不管三维的情况",
+      "task · 试试 C 方法",
+      "task · 整理实验记录",
+      "task ✓ 下午又跑了一组对照",
+      "note · 下午和导师对了一下",
     ]);
     expect(second.sealed).toContain("  要先看梯度");
     expect(second.sealed.endsWith("\n\n## 备忘\n周四和导师对一下\n")).toBe(true);
     expect(second.next).toBe(NEXT.replace("- [ ] 换损失函数再跑一遍\n  要先看梯度\n", ""));
 
-    // 什么都没再动就又定格一次：封存的那份不变
+    // 什么都没再动就又总结一次：封存的那份不变
     const third = sealMarkdown(second.next, second.sealed, "2026-11-21 组会");
     expect(third.sealed).toBe(second.sealed);
     expect(third.next).toBe(second.next);
@@ -386,8 +643,8 @@ describe("freezing a node", () => {
       "- [ ] 边界条件会炸\n- [ ] 边界条件会炸",
     );
     const { next } = sealMarkdown(twice, undefined, "2026-11-21 组会");
-    const carried = record(next).items.map(({ section, text }) => `${section} ${text.split("\n")[0]}`);
-    expect(carried).toEqual(["todo 换损失函数再跑一遍", "todo 试试 C 方法", "notes 边界条件会炸"]);
+    const carried = record(next).items.map(({ kind, text }) => `${kind} ${text.split("\n")[0]}`);
+    expect(carried).toEqual(["task 换损失函数再跑一遍", "task 边界条件会炸", "task 试试 C 方法"]);
   });
 
   it("puts loose lines that have no heading of their own under 其他", () => {
@@ -419,7 +676,7 @@ describe("freezing a node", () => {
     expect(disk.get(`${root}/进展记录/2026-11-21 组会.md`)).toContain("# 进展记录 · 2026-11-21 组会");
     expect(disk.get(currentFile)).toBe(NEXT);
 
-    // 同一天再定格：补进同一份，不另起文件
+    // 同一天再总结：补进同一份，不另起文件
     disk.set(currentFile, NEXT.replace("- [ ] 试试 C 方法", "- [x] 试试 C 方法"));
     await sealNodeRecord(root, "2026-11-21 组会", watched);
     expect((await listSealedRecords(root, io)).length).toBe(1);
@@ -438,7 +695,7 @@ describe("editing one item: title, details, links and pictures", () => {
 
   it("writes multiline details under a title, with the pictures grouped below", () => {
     const detail = "保留第一行原文\n第二行详细解释\n\n  原有缩进与 **强调**";
-    const saved = appendRecordMarkdown(TEMPLATE.replace(/\n/g, "\r\n"), "todo", detail, undefined, {
+    const saved = appendRecordMarkdown(TEMPLATE.replace(/\n/g, "\r\n"), "task", detail, undefined, {
       summary: "复核实验结果",
       images: [{ label: "结果曲线", href: "../图片/结果曲线.png" }],
     });
@@ -465,7 +722,7 @@ describe("editing one item: title, details, links and pictures", () => {
     expect(parsed.items[1].images).toHaveLength(2);
     expect(parsed.links).toHaveLength(5);
     const imageOnly = record(
-      appendRecordMarkdown(TEMPLATE, "done", "", undefined, {
+      appendRecordMarkdown(TEMPLATE, "note", "", undefined, {
         summary: "图片记录",
         images: [{ label: "图", href: "../图.png" }],
       }),
@@ -485,7 +742,7 @@ describe("editing one item: title, details, links and pictures", () => {
 
   it("edits only the title, keeping the checkbox, details, links and pictures", async () => {
     const original =
-      "## 待办\r\n- [x] **旧标题** — 不能删除的原句 [依据](../证据.md#结果)\r\n  第二行\r\n  ![图](../图.png)\r\n\r\n## 我的补充\r\n原样保留\r\n";
+      "## 任务\r\n- [x] **旧标题** — 不能删除的原句 [依据](../证据.md#结果)\r\n  第二行\r\n  ![图](../图.png)\r\n\r\n## 我的补充\r\n原样保留\r\n";
     const parsed = record(original);
     const edited = updateRecordMarkdownSummary(parsed, parsed.items[0].id, "新 *事项* 标题");
     expect(edited).toBe(original.replace("**旧标题**", "**新 \\*事项\\* 标题**"));
@@ -529,13 +786,13 @@ describe("editing one item: title, details, links and pictures", () => {
     expect(updated).toBe(original.replace("  ![[../旧图.png]]\r\n", `  ![[../旧图.png]]\r\n${added}`));
     const parsed = record(updated);
     expect(parsed.items[0].done).toBe(true);
-    expect(parsed.items[0].section).toBe("todo");
+    expect(parsed.items[0].kind).toBe("task");
     expect(parsed.items[0].images).toHaveLength(3);
     expect(parsed.items[0].links).toHaveLength(3);
     expect(parsed.items[1]).toMatchObject({
       text: base.items[1].text,
       done: false,
-      section: "todo",
+      kind: "task",
       links: base.items[1].links,
     });
     expect(parsed.links.map((link) => link.href)).not.toContain("../example.png");
@@ -640,7 +897,7 @@ describe("editing one item: title, details, links and pictures", () => {
     const parsed = record(updated);
     expect(parsed.items[0].summary).toBe("新标题");
     expect(parsed.items[0].done).toBe(true);
-    expect(parsed.items[0].section).toBe("todo");
+    expect(parsed.items[0].kind).toBe("task");
     expect(parsed.items[0].text).toContain(payload.text);
     expect(parsed.items[0].links).toEqual(payload.links);
     expect(parsed.items[0].images).toEqual(payload.images);
@@ -757,7 +1014,7 @@ describe("editing one item: title, details, links and pictures", () => {
   it("takes several links for a new item, counting the single one once", () => {
     const first = { label: "来源一", href: "../one.md" };
     const second = { label: "来源二", href: "../two.md" };
-    const parsed = record(appendRecordMarkdown(TEMPLATE, "todo", "新事项", first, { links: [first, second] }));
+    const parsed = record(appendRecordMarkdown(TEMPLATE, "task", "新事项", first, { links: [first, second] }));
     expect(parsed.items[0].links).toEqual([first, second]);
     expect(parsed.markdown.match(/\[来源一\]/g)).toHaveLength(1);
   });
@@ -767,7 +1024,7 @@ describe("editing one item: title, details, links and pictures", () => {
     const base = (await loadNodeRecord(root, undefined, io))!;
     for (const href of ["../../private.png", "https://example.com/image.png", "../program.exe"]) {
       await expect(
-        appendRecordItem(root, base, "done", "", undefined, { images: [{ label: "image", href }] }, io),
+        appendRecordItem(root, base, "note", "", undefined, { images: [{ label: "image", href }] }, io),
       ).rejects.toThrow("nodeRecord.unsafeLink");
     }
     expect(disk.get(currentFile)).toBe(TEMPLATE);

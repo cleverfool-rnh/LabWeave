@@ -1715,6 +1715,105 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 内容是 0.3.1 加上第 139、140、149 条（第 142～148 条在 `canvas-tasks` 分支上，不在这一版里）。这一版起带应用内更新，也是第一次提供 Ubuntu 24.04 安装包；装着 0.3.1 及以前的要手动装一次 0.3.2。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.1` 改成 `0.3.2`。
 
+### 142. 名称统一：阶段小结改叫阶段总结（2026-12-02）
+
+分支 `canvas-tasks`。第 139～141 号在 `app-updater` 分支上，这里接着往后编。只换界面上的字和给 AI 的话，功能不变。
+
+- 对照：阶段小结 → 阶段总结；节点（指时间点）→ 阶段；自上次小结以来 → 本阶段变更；距上次小结 N 天 → 本阶段第 N 天；还没做过小结 → 尚未总结；回看 → 历史阶段；只定格 → 仅保存快照；定格并生成汇报 → 保存快照并生成汇报。
+- `app/src/locales/zh_CN.yml`、`en.yml`：`research` 下 `shell.rail`、`snapshot`、`lookback`、`nodeRecord`、`stageReview`、`stageSummary`、`report.errors` 里含旧叫法的条目；`zh_TW.yml` 重新生成。`nodeRecord.sinceToday` 删掉。
+- `app/src/core/research/NodeRecordFloat.tsx`：「本阶段第 N 天」从做总结的当天算第 1 天（原来当天显示「今天做过小结」，第二天显示「距上次小结 1 天」）。
+- 给 AI 的话：`ReportGuide.ts`（说明全文和系统说明里的那一句）、`ReportTools.ts`（没有快照时的两句提示）、`BuiltInToolRegistry.ts`（`read_report_guide`、`list_snapshots`、`compare_snapshots` 的说明）。工具返回里的字段名（`node`、`baseline`）不变。
+- 汇报材料里的字：`StageReport.ts`（「阶段：某某」「本阶段新加的」「本阶段变更：新加几张」）、`ResearchReportExport.ts`（PPT「材料来源」页脚的「阶段快照」）。
+- 不改的：项目文件夹里的名字（`进展记录/`、`进行中.md`、`汇报/`、`.workbench/快照/`）；指卡片的「节点」；PDF 批注里的「便签」；代码里的英文名字；便签浮窗和记录里四节的名字（下一条改）。
+- 没有名字的旧快照（加阶段信息之前拍的）在历史阶段里显示成「11-15 阶段总结」。它们当时的报告存在项目旁边的「我的进展」里，不靠这个名字找，不受影响。
+- 测试：`LookbackBoard.test.ts`、`StageReport.test.ts`、`ResearchReport.test.ts`、`ResearchReportExport.test.ts`、`LocalAgentTransport.test.ts` 里的字样跟着改。
+
+### 143. 手填的记录从四节改成任务和备注（2026-12-02）
+
+分支 `canvas-tasks`。原来 `进展记录/进行中.md` 分「进展、待办、问题与决定、下一步」四节，互相重复（做完的待办就是进展，下一步就是晚一点的待办）。现在只分两种：任务（带勾选框，分未完成、已完成）和备注（不带勾选框）；别的分类在文字里写 `#标签`。
+
+- 新文件的样子：`## 任务` 下面是 `- [ ] …` / `- [x] …`，`## 备注` 下面是 `- …`。Obsidian 里照样能看能改。
+- `app/src/core/research/NodeRecord.ts`
+  - 一条事项的数据从「在哪一节」改成 `kind`（`task` / `note`）、`done`、`tags`。
+  - 旧四节的文件照样能读：进展 → 已完成的任务（明写着没勾的勾选框的算未完成）；待办、下一步 → 任务，勾没勾照文件里的；问题与决定 → 带勾选框的是任务，不带的是备注。
+  - 新加 `upgradeRecordMarkdown`：把四节并成两节，每条的原文不动，任务缺勾选框的补上；别的小节原样接在后面，夹在四节里不属于哪一条的字归到「其他」；换行符不变；已经是新格式的原样返回。
+  - `进行中.md` 还是旧格式时，第一次往里写（加一条、勾一下、改一条）就整份转成新格式。封存的旧文件不转；同一天对同一个阶段再总结时，新记的几条接在那份文件文末的「任务」「备注」小节里。
+  - 标签：`#` 前面是空白或行首，后面是字、数字、`_`、`-`、`/`，不能全是数字。链接的文字和地址里、行内代码里的 `#` 不算。
+  - 阶段总结时：未完成的任务带到新的 `进行中.md`（同一句话只带一条）；已完成的任务和备注留在封存的那一份。
+  - 自动起的标题不带标签（整条只有标签时除外）；原来「下一步」带过去时加「计划」前缀的规则去掉。
+- `NodeRecordFloat.tsx`：输入框上面的类别从四个变成「任务」「备注」两个；下面列三组——任务（未完成的全列）、已完成、备注（后两组默认显示最近 3 条）；备注前面是小圆点，没有勾选框；标签用浅色小字跟在标题后面。
+- `NodeRecordPanel.tsx`：四组变成同样的三组；新加一条时选「类型」（任务 / 备注）；改一条时类型不能换。
+- `StageReview.ts`、`StageReviewTray.tsx`：阶段总结素材里「你记的」一组，每条标「任务 · 未完成」「任务 · 已完成」或「备注」。
+- `StageReport.ts`：手记进汇报材料时的标记从【手记·进展】这类改成【手记·任务·已完成】【手记·任务·未完成】【手记·备注】，有标签的加一行「标签：…」；原来待办后面的「（还没做）」去掉。
+- `ResearchReport.ts`：给 AI 的话里说明这三种标记各进报告的哪一节，未完成的任务不能写成已经完成。
+- `app/src/locales/zh_CN.yml`、`en.yml`：`research.nodeRecord` 下新加 `kind`、`group`、`state`、`placeholder.task`、`placeholder.note`、`panel.emptyGroup`、`panel.itemKind`；删掉 `short`、`section`、`panel.emptySection`、`panel.itemSection` 和 `stageReview.recordDone`；便签按钮的说明、未完成数、勾选的无障碍说明、面板副标题和改一条时的提示跟着改。`zh_TW.yml` 重新生成。
+- 测试：`NodeRecord.test.ts` 新加新格式读写、标签识别、旧四节按上面的对应读出来、转格式（内容一条不少、再转一次不变、CRLF、新旧小节混着的文件）、只转 `进行中.md` 不转封存的、带到下一阶段的新规则；`NodeRecordPanel.test.tsx`、`StageReport.test.ts`、`StageReview.test.ts`、`ResearchReport.test.ts` 跟着改。
+- 这一条不动界面位置：便签浮窗还在，下一步才换成右侧栏的页签。
+
+### 144. 任务和备注：在开发版里看过后改的三处（2026-12-02）
+
+分支 `canvas-tasks`。第 142、143 条做完后在开发版里逐个界面截了图，看出来三处，改掉。
+
+- 记录面板里标签和标题一样粗、一样深，便签里却是浅色小字。`NodeRecord.ts` 新加 `splitByTags`（把一句话按这一条认出来的标签切开），`NodeRecordPanel.tsx` 用它把标题里的标签显示成浅色、不加粗；文字本身不动。
+- 封存的记录是只读的，未完成的任务原来和备注一样前面是个圆点，分不出来。`NodeRecordPanel.tsx`：只读时未完成的任务前面改成一个空框，已完成的照旧是对勾。
+- 历史阶段条上的「和「某某」比」改成「与「某某」对比」，和状态条上「本阶段变更」的说明一个说法。`zh_CN.yml` 的 `research.lookback.since`，`zh_TW.yml` 重新生成。
+- 测试：`NodeRecord.test.ts` 加 `splitByTags` 一条。
+
+### 145. 便签浮窗换成右侧栏的「任务」页签（2026-12-02）
+
+分支 `canvas-tasks`。原来记任务和备注用一个浮在窗口上的便签，会挡住画布，位置还要自己拖。现在放进右侧栏，和 AI 对话并排成两个页签；左边竖栏原来的便签按钮改成「任务」，点一下打开或收起这个页签。
+
+- `app/src/core/research/TaskPanel.tsx`（新）：页签本身。顶上是「任务」和「本阶段第 N 天」，右边两个按钮（查看全部、打开记录文件）；下面是「任务 / 备注」的切换和输入框；再下面是筛选和三组清单（任务、已完成、备注，后两组默认显示最近 5 条）。
+  - 关联：画布上选中了卡片或分组框时，输入框下面显示「关联到：某某」，回车记下的这一条就带上指到它们的链接（最多 8 张，多了提示放进分组框）；点旁边的叉这一条就不关联。没选中时是一个「关联当前内容」的开关，打开后关联眼前的白板、论文那一页或笔记（原来便签上的链接按钮）。
+  - 筛选：按标签（点 `#标签`）；按「所选内容」（只显示关联到画布上选中的卡片的，跟着选中变）。筛选条件和没写完的字放在页签外面，切到 AI 对话再切回来还在。
+  - 点一条：关联了卡片的，画布转到那张卡片；没关联的，打开记录面板看详细内容。每条右边悬停时有一个「查看详细内容」的按钮。
+  - 对外给 `openTaskPanel`（打开页签、光标放进输入框；可以指定下一条关联到哪张卡片、清单只显示哪张卡片的，下一条改动用）。
+- `app/src/core/research/NodeRecordFloat.tsx`：删掉。几样别处也用的小东西（文案函数、错误代码换成文字、项目名）挪到新的 `NodeRecordText.ts`，`NodeRecordPanel.tsx`、`StageReviewTray.tsx` 改从那里取。
+- `app/src/core/research/NodeRecord.ts`：新加 `linkedCards`（一条关联到了哪些卡片）、`sameBoard`、`matchesRecordFilter`（清单筛选）、`cardLabel`、`linkToTarget`（给指定的卡片做链接）；`currentContextLink` 改成用后两个，行为不变。
+- `app/src/core/research/ResearchSession.ts`、`ResearchShell.ts`：面板从「文件、AI 对话」两个变成三个，加 `tasks`；加事件 `toggleTasks`；开关规则和 AI 对话一样（在侧栏里时只固定或收起，不关掉）。启动时恢复上次开着的面板，「任务」排在 AI 对话前面开。
+- `app/src/core/service/Settings.tsx`：`researchSession.panels` 加 `tasks`（默认不开）。`app/src/core/subWindowOpenModes.ts`：加 `TaskPanel`，默认停在右侧栏。
+- `app/src/components/activity-rail.tsx`：便签按钮换成「任务」按钮。`app/src/App.tsx`：去掉浮窗的挂载。
+- `NodeRecordPanel.tsx`：底下的「显示便签」改成「打开「任务」页签」。
+- `app/src/locales/zh_CN.yml`、`en.yml`：加 `research.shell.rail.tasks`、`research.nodeRecord.tasks` 一组、`panel.showTasks`；删掉只有便签用的 `float`、`toggleFloat`、`pending`、`empty`、`minimize`、`expand`、`close`、`inspect`、`panel.showFloat`；`noProject`、`attachHint`、`noContext`、`panel.emptyCurrent` 改成书面说法、不再提便签。`zh_TW.yml` 重新生成。
+- 以前便签记在浏览器存储里的位置（`labweave-record-float:` 开头的条目）不再读，留着不碍事。
+- 测试：`NodeRecord.test.ts` 加两条（一条关联了哪些卡片、按标签和卡片筛选、路径大小写和斜杠；卡片的叫法）；`ResearchSession.test.ts`、`AppShutdown.test.ts` 跟着加 `tasks`。
+
+### 146. 画布上的任务进度环，清单和画布联动（2026-12-02）
+
+分支 `canvas-tasks`。原来一条任务关联到卡片，只是清单里多一条链接，画布上那张卡片什么都不显示。现在关联了任务的卡片或分组框，右上角有一个进度环；清单和画布两边能互相找到。
+
+- `app/src/core/research/TaskRing.ts`（新）
+  - `countTasks`：从 `进展记录/进行中.md` 数出这块白板上每张卡片、每个分组框各关联了几项任务、完成了几项。只数任务，备注不算；一条任务关联两张卡片，两张都算；关联到别的白板、整块白板、论文的不算。
+  - 画环：没有任务不画；有任务一项没完成是空环；完成一部分按比例走一段（蓝色，从正上方顺时针）；全部完成是整圈加对勾（绿色）。环的圆心在卡片上边线上、离右上角往左 26，让开角上的详细信息按钮和「本阶段变更」的橙点；缩得很小时半径不小于 6 像素，位置跟着往左让。收进分组框里看不见的卡片不画；历史阶段里的白板、项目外的白板不画；导出图片、复制为图片时不画。
+  - 鼠标移到环上，上方显示一行「2 项未完成，共 3 项」或「3 项任务均已完成」。
+  - 点环：「任务」页签打开，清单只显示这张卡片的任务和备注（筛选条上多一粒卡片名，点它取消）。
+  - 记录文件改了（页签里加了、勾了，阶段总结封存了，切回窗口）就重读重算，所以阶段总结之后做完的环自己就没了。
+  - `setTaskHover`：鼠标停在清单的一条上时，这块白板上和它无关的卡片盖一层半透明的底色变淡；关联的是分组框时，框里的卡片也保持原样；分组框本身不压。关联的卡片不在这块白板上、或者已经删了，就不变淡。
+- `app/src/core/render/canvas2d/renderer.tsx`：画完卡片和「本阶段变更」的标记之后画进度环；加一个出图时的标记 `forSnapshot`，出图不画环。
+- `ControllerNodeEdit.tsx`：在环上按下、又在同一个环上松开，算点了环；连点两下环不进入改字。`ControllerEntityClickSelectAndMove.tsx`、`ControllerRectangleSelect.tsx`：按在环上不选中、不拖动卡片，也不开始框选。
+- `app/src/components/context-menu-content.tsx`：选中卡片或分组框时，右键菜单「标记为」那一段最前面加「添加任务」，打开「任务」页签并把光标放进输入框；输入框下面已经写着「关联到：某某」。
+- `TaskPanel.tsx`：清单每一条加上鼠标移入移出时通知画布；页签切走时把画布还原。
+- `app/src/locales/zh_CN.yml`、`en.yml`：`research.nodeRecord.tasks` 下加 `add`、`ringOpen`、`ringDone`。`zh_TW.yml` 重新生成。
+- 测试：新加 `TaskRing.test.ts`（计数的几种情况、旧四节文件、环的位置和大小、点不点得中、三种环的画法、提示文字、点环、不该画的几种情况、记录变了跟着变、悬停变淡）。
+
+### 147. 「任务」页签标题改显示课题名（2026-12-02）
+
+分支 `canvas-tasks`。在开发版里截图核对 145、146 两条时看出来的：「任务」和「AI 对话」两个页签并排时，页签条、页签里的标题、下面的「任务 / 备注」切换按钮上，「任务」两个字连着出现三次。
+
+- `app/src/core/research/TaskPanel.tsx`：页签里标题那一行原来写「任务」，现在写课题文件夹的名字（鼠标停上去是完整路径），后面照旧跟「本阶段第 N 天」；名字太长时截断，不挤掉右边两个按钮。页签条上的名字不变。
+
+### 148. 进度环改成卡片右上角外面的小徽标（2026-12-03）
+
+分支 `canvas-tasks`。第 146 条的环压在卡片上边线上、自带一块浅色底：在有颜色的卡片上像在边框上挖了个洞，颜色也不跟卡片走，还容易看成连线的接口。用户看了真卡片后选了「角外小徽标」这一种。
+
+- `app/src/core/research/TaskRing.ts`
+  - 原来：环的圆心在卡片上边线上、离右上角往左 26，半径 9，下面垫一块画布底色。现在：卡片上边线上方 4 像素、靠右（右端离右上角往左 12，让开详细信息按钮和「本阶段变更」的橙点）悬一粒圆角小徽标，整块在卡片外面，不压边线、不盖内容；里面是一个小环加「完成几项/共几项」，比如 `1/3`。底色是画布的底色，细边，所以卡片是什么颜色都一个样子。
+  - 三种状态：一项没完成是灰色空环；完成一部分是蓝色的一段；全部完成是绿色实心点加对勾。
+  - 大小跟着画布缩放，但只在 85%～125% 之间跟（100% 时高 20 像素、字号 12）；缩到 40% 以下数字看不清，只留一个 12 像素的小圆环。卡片比徽标还窄时徽标从卡片左边起。
+  - 点哪里算点中：徽标那一块再往外 3 像素；卡片的边线和卡片里面不算。鼠标移上去的那行提示（「2 项未完成，共 3 项」）改到徽标上方。
+  - 对外的名字：`ringGeometry`、`isInRing` 换成 `badgeGeometry`、`isInBadge`，另加 `taskLabel`；`findTaskRing`、`renderTaskRings`、`showTasksOfRing`、`setTaskHover` 不变，所以三个控制器和渲染那边不用改。
+- 测试：`TaskRing.test.ts` 里位置、大小、点不点得中、画法、提示的几条照新样子重写，加了「数字位数多了徽标变宽」「只在一段范围内跟着缩放」「缩得很小时不写数字」三条（现在 18 条）。
+
 ### 149. Ubuntu 24.04（Linux）检查与打包流程（2026-12-04）
 
 - 原来 GitHub Actions 只在 Windows 和 macOS 上跑检查，也只有 Windows 的云端打包流程；`tauri.conf.json` 的打包目标里没有 `deb` 和 `appimage`。

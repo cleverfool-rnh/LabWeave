@@ -49,6 +49,7 @@ import {
   FileImage,
   Flag,
   ImageIcon,
+  ListTodo,
   Minimize2,
   Minus,
   MoveHorizontal,
@@ -597,6 +598,25 @@ export default function MyContextMenuContent() {
           ...commands(BOARD_MENU.undirected),
         ],
         [
+          // 给选中的卡片或分组框添一项任务：打开右侧栏的「任务」页签，输入框跟着选中的走，记下的那一条就关联到它们
+          selected.length > 0 && (
+            // 等菜单收起、焦点还回去以后再把光标放进输入框，不然刚放进去就被抢走
+            <Item
+              key="addTask"
+              onClick={() =>
+                setTimeout(
+                  () =>
+                    void import("@/core/research/TaskPanel")
+                      .then(({ openTaskPanel }) => openTaskPanel())
+                      .catch((error) => toast.error(String(error))),
+                  120,
+                )
+              }
+            >
+              <ListTodo />
+              {tResearch("nodeRecord.tasks.add")}
+            </Item>
+          ),
           // 给选中的卡片记一笔：做阶段小结时，标过的会优先写进去。只记在活动记录里，卡片本身不变
           selected.length > 0 && (
             <Sub key="mark">

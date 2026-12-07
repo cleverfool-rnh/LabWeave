@@ -25,7 +25,7 @@ const document: ReportDocument = {
     ],
   },
   evidence: [
-    { id: "S1", path: "节点：2026-11-21 组会", label: "这次想讲的", text: "下周换损失函数" },
+    { id: "S1", path: "阶段：2026-11-21 组会", label: "这次想讲的", text: "下周换损失函数" },
     {
       id: "S2",
       path: "白板.prg#c1",
@@ -122,7 +122,7 @@ describe("the report as slides", () => {
     };
     expect(await slide(1)).toContain("2026-11-21 组会 · 课题: A/B · 2026-11-14 ~ 2026-11-21");
     expect(await slide(2)).toContain("[S2] 【进展】B 方法的结果 [第一版]；[S3] 想法.md");
-    expect(await slide(5)).toContain("节点快照 2026-11-21 1030");
+    expect(await slide(5)).toContain("阶段快照 2026-11-21 1030");
     await reader.close();
   });
 
