@@ -6,7 +6,7 @@ import i18next from "i18next";
 import { flushActivityLog, noteSummary, type ActivityMark } from "./ActivityLog";
 import { buildAiSidecar, type ResearchSidecar } from "./AiSidecarBuilder";
 import { imageRotationOf, rotatedImageBlob, type ImageRotation } from "./ImageRotation";
-import { recordPath, resolveRecordLinkPath, type RecordSection } from "./NodeRecord";
+import { recordPath, resolveRecordLinkPath } from "./NodeRecord";
 import { localTime, under } from "./ProjectRecord";
 import { readAnnotations, recordLink } from "./ReportTools";
 import { reportBusy, startReportTask } from "./ReportTask";
@@ -81,7 +81,6 @@ export interface StageReportIO {
   exists(path: string): Promise<boolean>;
 }
 
-const RECORD_LABEL: Record<RecordSection, string> = { done: "进展", todo: "待办", notes: "问题与决定", next: "下一步" };
 const pathKey = (path: string) => path.replace(/\\/g, "/").normalize("NFC").toLowerCase();
 
 // 相对链接要放进 Markdown 的 [文字](链接) 里：空格、括号这些会把它截断。中文不转，报告的源文件还看得懂
@@ -105,23 +104,23 @@ export async function collectStageMaterials(
   const { root, board, sidecar, picked } = input;
   const materials = collectReportMaterials(signal);
   const note = input.note.trim();
-  if (note) materials.add({ path: `节点：${input.title}`, label: "这次想讲的", text: note });
+  if (note) materials.add({ path: `阶段：${input.title}`, label: "这次想讲的", text: note });
 
   const cardsById = new Map(sidecar.cards.map((card) => [card.id, card]));
   const sectionsById = new Map(sidecar.sections.map((section) => [section.id, section]));
 
-  // 手填的记录紧跟在原话后面：都是用户自己说的，先占额度。定格以后它们封存在这个节点的那份记录里
+  // 手填的记录紧跟在原话后面：都是用户自己说的，先占额度。总结以后它们封存在这个阶段的那份记录里
   const sealed = recordPath(input.title);
   for (const item of picked.filter((candidate) => candidate.kind === "record")) {
-    const { section, done, links } = item.record!;
-    const state =
-      section === "done" ? "" : done ? "（已经勾成做完）" : section === "notes" ? "（还没解决）" : "（还没做）";
+    const { kind, done, tags, links } = item.record!;
+    const state = kind === "note" ? "备注" : `任务·${done ? "已完成" : "未完成"}`;
     const title = item.title || "（没有标题）";
     const id = materials.add({
       path: sealed,
-      label: `【手记·${RECORD_LABEL[section]}】${title}`,
+      label: `【手记·${state}】${title}`,
       text: [
-        `${item.text || title}${state}`,
+        item.text || title,
+        tags.length > 0 && `标签：${tags.join("、")}`,
         links.length > 0 && `关联：${links.map((link) => link.label || link.href).join("、")}`,
       ]
         .filter(Boolean)
@@ -156,7 +155,7 @@ export async function collectStageMaterials(
     const group = card?.sectionId ? sectionsById.get(card.sectionId)?.title : undefined;
     const title = card?.title || section?.title || item.title || "（没有标题）";
     const text = [
-      item.change && `（上个节点以来${CHANGE_LABEL[item.change]}的）`,
+      item.change && `（本阶段${CHANGE_LABEL[item.change]}的）`,
       card ? card.text : item.text,
       section && section.children.length > 0 && `分组里有：${section.children.map(titleOf).join("、")}`,
       (card?.notes || section?.notes) && `备注：${card?.notes || section?.notes}`,
@@ -247,7 +246,7 @@ export async function collectStageMaterials(
       path: item.id,
       label: `白板「${item.title}」`,
       text: [
-        `上个节点以来：新加 ${counts.added} 张、改了 ${counts.edited} 张、删了 ${counts.removed} 张。`,
+        `本阶段变更：新加 ${counts.added} 张、改了 ${counts.edited} 张、删了 ${counts.removed} 张。`,
         ...listed("新加的", compared?.added),
         ...listed("改过的", compared?.edited),
         ...(compared?.truncated ? ["（卡片太多，只列了一部分）"] : []),

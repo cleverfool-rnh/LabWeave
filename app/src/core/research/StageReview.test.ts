@@ -363,17 +363,17 @@ describe("reviewing a board", () => {
   it("lists what the user noted by hand: the open record plus what today's node has already sealed", async () => {
     await oneWeekOfWork();
     const sealedThisMorning =
-      "# 进展记录 · 今天 meeting\n\n## 进展\n\n- [x] 跑通了 B 方法\n\n## 待办\n\n- [ ] 换损失函数再跑一遍\n";
+      "# 进展记录 · 今天 meeting\n\n## 任务\n\n- [x] 跑通了 B 方法\n- [ ] 换损失函数再跑一遍\n\n## 备注\n";
     const sinceThen =
-      "# 进展记录 · 进行中\n\n## 进展\n\n- [x] 下午又跑了一组对照\n\n## 待办\n\n- [ ] 换损失函数再跑一遍\n- [ ] 换损失函数再跑一遍\n";
+      "# 进展记录 · 进行中\n\n## 任务\n\n- [x] 下午又跑了一组对照\n- [ ] 换损失函数再跑一遍\n- [ ] 换损失函数再跑一遍\n\n## 备注\n";
     mocks.disk.set(`${root}/进展记录/今天 meeting.md`, sealedThisMorning);
     mocks.disk.set(`${root}/进展记录/进行中.md`, sinceThen);
     await enterStageReview(fakeBoard(now) as never);
     const { records } = store.get(stageReviewAtom)!;
     // 就是这次定格以后封存的那份里会有的：上午封存的，加上下午新记的；带过来的那条不重复
     expect(
-      records.map(({ kind, title, record }) => `${kind} ${record!.section} ${record!.done ? "✓" : "·"} ${title}`),
-    ).toEqual(["record done ✓ 跑通了 B 方法", "record done ✓ 下午又跑了一组对照", "record todo · 换损失函数再跑一遍"]);
+      records.map(({ kind, title, record }) => `${kind} ${record!.kind} ${record!.done ? "✓" : "·"} ${title}`),
+    ).toEqual(["record task ✓ 跑通了 B 方法", "record task · 换损失函数再跑一遍", "record task ✓ 下午又跑了一组对照"]);
     expect(records.every(({ id, link }) => id.startsWith("record:") && link?.includes("进展记录/今天"))).toBe(true);
 
     // 去掉一条不讲：和卡片一样记进节点，下次进来还认得
@@ -384,10 +384,10 @@ describe("reviewing a board", () => {
     expect(node.dropped).toEqual([records[0].id]);
     expect(node.picked.slice(0, 2)).toEqual([records[1].id, records[2].id]);
 
-    // 整理着的时候便签里又记了一条：那一组跟着变；没在整理时什么都不做
+    // 整理着的时候「任务」页签里又记了一条：那一组跟着变；没在整理时什么都不做
     await refreshReviewRecords();
     await enterStageReview(fakeBoard(now) as never);
-    mocks.disk.set(`${root}/进展记录/进行中.md`, sinceThen.replace("## 待办\n", "## 待办\n\n- [ ] 刚记的一条\n"));
+    mocks.disk.set(`${root}/进展记录/进行中.md`, sinceThen.replace("## 任务\n", "## 任务\n\n- [ ] 刚记的一条\n"));
     await refreshReviewRecords();
     expect(store.get(stageReviewAtom)!.records.map(({ title }) => title)).toContain("刚记的一条");
     // 同一条的编号不变

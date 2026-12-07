@@ -19,7 +19,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  StickyNote,
+  Square,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -37,28 +37,30 @@ import {
   NODE_RECORD_CHANGED_EVENT,
   openRecordLink,
   recordPath,
-  RECORD_SECTIONS,
-  sectionItems,
+  groupItems,
+  RECORD_GROUPS,
+  RECORD_KINDS,
   setRecordItemDone,
+  splitByTags,
   summarizeRecordItem,
   updateRecordItem,
   type NodeRecord,
   type RecordItem,
   type RecordLink,
-  type RecordSection,
+  type RecordKind,
 } from "./NodeRecord";
-import { projectName, recordErrorText, showRecordFloat, useRecordText, type Translate } from "./NodeRecordFloat";
+import { projectName, recordErrorText, useRecordText, type Translate } from "./NodeRecordText";
 import { importRecordImages, loadRecordImagePreview, pasteRecordImage } from "./NodeRecordMedia";
 import { ResearchFolder } from "./ResearchFolder";
 
 /*
- * 记录面板：一个居中的窗口，分四节列出一段手填记录的全部事项。
+ * 记录面板：一个居中的窗口，分三组（任务、已完成、备注）列出一段手填记录的全部事项。
  * 「进行中」那一段能加、能改（标题、详细内容、关联的链接、图片）、能勾；
- * 顶上可以切到以前的节点，看定格时封存的那一份，只能看。
+ * 顶上可以切到以前的阶段，看总结时封存的那一份，只能看。
  *
  * 界面和改一条的做法出自同伴 cleverfool-rnh 的 PR（xw-Soleil/LabWeave 第 1 号）里的 WeeklyProgressDialog。
- * 这里把「选哪一周」换成了「选哪个节点」，封存的改成只读，去掉了「AI 提炼标题」和从这里出汇报的按钮
- *（汇报从「阶段小结」出）。
+ * 这里把「选哪一周」换成了「选哪个阶段」，封存的改成只读，去掉了「AI 提炼标题」和从这里出汇报的按钮
+ *（汇报从「阶段总结」出）。
  */
 
 const fieldClass =
@@ -78,7 +80,7 @@ const emptyCurrent = (): NodeRecord => ({
   links: [],
 });
 
-/** 读一段记录；别处改了（便签、定格、切回窗口）就重读。同一段重读时先留着旧的，免得闪一下 */
+/** 读一段记录；别处改了（「任务」页签、阶段总结、切回窗口）就重读。同一段重读时先留着旧的，免得闪一下 */
 function useRecord(root: string, name: string) {
   const [record, setRecord] = useState<NodeRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -230,8 +232,6 @@ function ItemRow({
   useEffect(() => {
     if (focused) row.current?.scrollIntoView?.({ block: "center" });
   }, [focused]);
-  // 只有勾掉的问题划掉；做完的待办已经挪到「进展」那一格里，和别的进展一个样子
-  const resolved = item.done && item.section === "notes";
   return (
     <div
       ref={row}
@@ -241,9 +241,14 @@ function ItemRow({
         focused && "bg-primary/5 ring-primary/30 -mx-1 px-1 ring-1",
       )}
     >
-      {item.section === "done" || (!onToggle && item.done) ? (
-        <Check className="text-primary mt-0.5 size-4 shrink-0" />
-      ) : onToggle ? (
+      {/* 备注前面是个圆点；任务能勾的是勾选框，封存的只读：已完成的打勾，没完成的是个空框 */}
+      {item.kind === "task" && !onToggle ? (
+        item.done ? (
+          <Check className="text-primary mt-0.5 size-4 shrink-0" />
+        ) : (
+          <Square className="text-muted-foreground/60 mt-0.5 size-4 shrink-0" />
+        )
+      ) : item.kind === "task" && onToggle ? (
         <input
           type="checkbox"
           checked={item.done}
@@ -260,10 +265,18 @@ function ItemRow({
           <p
             className={cn(
               "min-w-0 flex-1 text-sm leading-relaxed font-medium break-words",
-              resolved && "text-muted-foreground line-through",
+              item.done && onToggle && "text-muted-foreground",
             )}
           >
-            {title}
+            {splitByTags(title, item.tags).map((part, index) =>
+              part.tag ? (
+                <span key={index} className="text-muted-foreground font-normal">
+                  {part.text}
+                </span>
+              ) : (
+                part.text
+              ),
+            )}
           </p>
           {onEdit && (
             <Button
@@ -335,16 +348,17 @@ function RecordSections({
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {RECORD_SECTIONS.map((section) => {
-        const items = sectionItems(record, section);
+      {RECORD_GROUPS.map((group) => {
+        const items = groupItems(record, group);
         return (
           <section
-            key={section}
-            aria-label={t(`section.${section}`)}
-            className="border-border/65 rounded-xl border px-4 py-3"
+            key={group}
+            aria-label={t(`group.${group}`)}
+            // 任务和已完成并排，备注在下面占一整行
+            className={cn("border-border/65 rounded-xl border px-4 py-3", group === "note" && "sm:col-span-2")}
           >
             <div className="mb-1.5 flex items-center gap-2">
-              <h3 className="text-xs font-medium">{t(`section.${section}`)}</h3>
+              <h3 className="text-xs font-medium">{t(`group.${group}`)}</h3>
               <span className="text-muted-foreground text-[11px]">{items.length}</span>
             </div>
             {record &&
@@ -355,9 +369,7 @@ function RecordSections({
                   focused={item.id === focusedItemId}
                 />
               ))}
-            {!items.length && (
-              <p className="text-muted-foreground py-1 text-xs">{t(`panel.emptySection.${section}`)}</p>
-            )}
+            {!items.length && <p className="text-muted-foreground py-1 text-xs">{t(`panel.emptyGroup.${group}`)}</p>}
           </section>
         );
       })}
@@ -367,7 +379,7 @@ function RecordSections({
 
 /** 表单里正填着的东西 */
 interface Draft {
-  section: RecordSection;
+  kind: RecordKind;
   text: string;
   /** 用户自己在标题框里敲的；没碰过标题框就是 undefined，标题跟着内容走 */
   manualTitle?: string;
@@ -403,7 +415,7 @@ export function NodeRecordPanel({
   const [sealed, setSealed] = useState<string[]>([]);
   const { record, setRecord, loading, error, setError, reload, version } = useRecord(root, name);
   const [busy, setBusy] = useState(false);
-  const [section, setSection] = useState<RecordSection>("todo");
+  const [kind, setKind] = useState<RecordKind>("task");
   const [text, setText] = useState("");
   const [manualTitle, setManualTitle] = useState<string | undefined>(undefined);
   const [images, setImages] = useState<RecordLink[]>([]);
@@ -464,8 +476,7 @@ export function NodeRecordPanel({
   const names = [CURRENT_RECORD, ...sealed, ...(readOnly && !sealed.includes(name) ? [name] : [])];
   const draftRecord = editing?.base ?? (readOnly ? null : record) ?? emptyCurrent();
   const derivedTitle =
-    summarizeRecordItem(text, section) ||
-    (images.length ? t("panel.imageRecord") : links.length ? t("panel.linkedRecord") : "");
+    summarizeRecordItem(text) || (images.length ? t("panel.imageRecord") : links.length ? t("panel.linkedRecord") : "");
   // 没碰过标题框时显示什么：改一条时，自己写过标题的、或者内容还没动的，就是它原来的标题；别的跟着内容提炼
   const title =
     manualTitle ??
@@ -477,10 +488,10 @@ export function NodeRecordPanel({
   const otherLinks = record?.links.filter((link) => !itemTargets.has(link.href)) ?? [];
 
   function currentDraft(): Draft {
-    return { section, text, manualTitle, images, links, linkLabel, linkHref, showLink, linkIndex };
+    return { kind, text, manualTitle, images, links, linkLabel, linkHref, showLink, linkIndex };
   }
   function restoreDraft(draft?: Draft) {
-    setSection(draft?.section ?? "todo");
+    setKind(draft?.kind ?? "task");
     setText(draft?.text ?? "");
     setManualTitle(draft?.manualTitle);
     setImages(draft?.images ?? []);
@@ -496,7 +507,7 @@ export function NodeRecordPanel({
     parked.current = currentDraft();
     attachmentRequest.current?.abort();
     restoreDraft({
-      section: item.section,
+      kind: item.kind,
       text: item.text,
       images: [...(item.images ?? [])],
       links: [...item.links],
@@ -615,14 +626,13 @@ export function NodeRecordPanel({
     }
     // 标题和从内容里提炼的一样就不另写一遍；只有图片或链接、没有字的，给一个通用的标题
     const summary =
-      typed && typed !== summarizeRecordItem(text, section)
+      typed && typed !== summarizeRecordItem(text)
         ? typed
         : text.trim()
           ? ""
           : t(images.length ? "panel.imageRecord" : "panel.linkedRecord");
     const saved = await mutate(
-      (current) =>
-        appendRecordItem(root, current, section, text.trim(), undefined, { summary, images, links: nextLinks }),
+      (current) => appendRecordItem(root, current, kind, text.trim(), undefined, { summary, images, links: nextLinks }),
       "retry",
     );
     if (saved) restoreDraft();
@@ -829,14 +839,14 @@ export function NodeRecordPanel({
                     </label>
                     <select
                       className={cn(fieldClass, "ml-auto h-7")}
-                      value={section}
+                      value={kind}
                       disabled={locked}
-                      aria-label={t("panel.itemSection")}
-                      onChange={(event) => setSection(event.target.value as RecordSection)}
+                      aria-label={t("panel.itemKind")}
+                      onChange={(event) => setKind(event.target.value as RecordKind)}
                     >
-                      {RECORD_SECTIONS.map((value) => (
+                      {RECORD_KINDS.map((value) => (
                         <option key={value} value={value}>
-                          {t(`section.${value}`)}
+                          {t(`kind.${value}`)}
                         </option>
                       ))}
                     </select>
@@ -1090,12 +1100,14 @@ export function NodeRecordPanel({
             className="h-8 px-2 text-xs"
             disabled={locked}
             onClick={() => {
-              showRecordFloat(root);
               onClose();
+              void import("./TaskPanel")
+                .then(({ openTaskPanel }) => openTaskPanel())
+                .catch((cause) => toast.error(recordErrorText(cause)));
             }}
           >
-            <StickyNote className="size-3.5" />
-            {t("panel.showFloat")}
+            <ListTodo className="size-3.5" />
+            {t("panel.showTasks")}
           </Button>
         </div>
       </DialogContent>

@@ -87,23 +87,19 @@ const currentFile = `${PROJECT}/进展记录/进行中.md`;
 const sealedFile = `${PROJECT}/进展记录/2026-11-14 组会.md`;
 const CURRENT = `# 进展记录 · 进行中
 
-## 进展
+## 任务
 
 - [x] 跑通了 B 方法
-
-## 待办
-
 - [ ] 换损失函数再跑一遍
 - [ ] **对比两种取法** — 取 A 和取 B 各跑一遍 [实验笔记](../笔记/实验.md)
-
-## 问题与决定
-
 - [ ] 边界条件会炸
-
-## 下一步
-
 - [ ] 试试 C 方法
+
+## 备注
+
+- 组会意见：先不扩数据集
 `;
+/** 封存的这一份是 2026-12 以前写的，还是四节：照样分到三组里显示，文件不动 */
 const SEALED = `# 进展记录 · 2026-11-14 组会
 
 ## 进展
@@ -127,7 +123,7 @@ const labelled = <T extends Element = HTMLElement>(label: string) =>
   container.querySelector<T>(`[aria-label="${label}"]`)!;
 const button = (text: string) =>
   [...container.querySelectorAll<HTMLButtonElement>("button")].find((value) => value.textContent?.includes(text))!;
-const sectionText = (name: string) => labelled(k(`section.${name}`)).textContent ?? "";
+const groupText = (name: "open" | "finished" | "note") => labelled(k(`group.${name}`)).textContent ?? "";
 const alerts = () => [...container.querySelectorAll('[role="alert"]')].map((value) => value.textContent);
 /** 等读写和跟着来的重画都做完 */
 async function settle() {
@@ -187,17 +183,21 @@ afterEach(async () => {
 });
 
 describe("the record panel", () => {
-  it("lists the stretch in progress in four sections and offers the sealed nodes", async () => {
+  it("lists the stage in progress in three groups and offers the sealed stages", async () => {
     await open();
-    expect(sectionText("done")).toContain("跑通了 B 方法");
-    expect(sectionText("todo")).toContain("换损失函数再跑一遍");
-    expect(sectionText("todo")).toContain("对比两种取法");
-    expect(sectionText("todo")).toContain("取 A 和取 B 各跑一遍");
+    expect(groupText("finished")).toContain("跑通了 B 方法");
+    expect(groupText("finished")).not.toContain("换损失函数再跑一遍");
+    expect(groupText("open")).toContain("换损失函数再跑一遍");
+    expect(groupText("open")).toContain("对比两种取法");
+    expect(groupText("open")).toContain("取 A 和取 B 各跑一遍");
     // 没写标题的事项只显示一遍，不在下面把同一句话再列成内容；行尾链接的名字只出现在能点的链接上
-    expect(sectionText("todo").split("换损失函数再跑一遍")).toHaveLength(2);
-    expect(sectionText("todo").split("实验笔记")).toHaveLength(2);
-    expect(sectionText("notes")).toContain("边界条件会炸");
-    expect(sectionText("next")).toContain("试试 C 方法");
+    expect(groupText("open").split("换损失函数再跑一遍")).toHaveLength(2);
+    expect(groupText("open").split("实验笔记")).toHaveLength(2);
+    expect(groupText("open")).toContain("边界条件会炸");
+    expect(groupText("open")).toContain("试试 C 方法");
+    expect(groupText("note")).toContain("组会意见：先不扩数据集");
+    // 任务能勾，备注没有勾选框
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(5);
     const picker = labelled<HTMLSelectElement>(k("panel.choose"));
     expect([...picker.options].map((option) => option.textContent)).toEqual([k("panel.current"), "2026-11-14 组会"]);
     expect(container.querySelector("form")).not.toBeNull();
@@ -207,7 +207,7 @@ describe("the record panel", () => {
     await open();
     await enter(details(), "写一下实验小结");
     // 没碰标题框：标题跟着内容走（提炼时会去掉「一下」这样的虚词）
-    expect(title().value).toBe(summarizeRecordItem("写一下实验小结", "todo"));
+    expect(title().value).toBe(summarizeRecordItem("写一下实验小结"));
     expect(title().value).not.toBe("");
     await click(button(k("panel.addLink")));
     await enter(labelled<HTMLInputElement>(k("panel.linkLabel")), "小结");
@@ -215,26 +215,25 @@ describe("the record panel", () => {
     await click(button(k("panel.confirmLink")));
     await save();
     expect(mocks.disk.get(currentFile)).toBe(
-      CURRENT.replace(
-        "各跑一遍 [实验笔记](../笔记/实验.md)\n",
-        "各跑一遍 [实验笔记](../笔记/实验.md)\n- [ ] 写一下实验小结 [小结](<../笔记/小结.md>)\n",
-      ),
+      CURRENT.replace("- [ ] 试试 C 方法\n", "- [ ] 试试 C 方法\n- [ ] 写一下实验小结 [小结](<../笔记/小结.md>)\n"),
     );
-    expect(sectionText("todo")).toContain("写一下实验小结");
+    expect(groupText("open")).toContain("写一下实验小结");
     // 记下以后表单清空，等着记下一条
     expect(details().value).toBe("");
     expect(alerts()).toEqual([]);
   });
 
-  it("writes the title the user typed, into the section the user chose", async () => {
+  it("writes the title the user typed, as the kind the user chose", async () => {
     await open();
-    await choose(labelled<HTMLSelectElement>(k("panel.itemSection")), "notes");
+    await choose(labelled<HTMLSelectElement>(k("panel.itemKind")), "note");
     await enter(title(), "先不管三维");
-    await enter(details(), "二维的先做扎实，三维的放到下个节点以后");
+    await enter(details(), "二维的先做扎实，三维的放到下个阶段以后");
     await save();
+    // 备注不带勾选框
     expect(mocks.disk.get(currentFile)).toContain(
-      "- [ ] 边界条件会炸\n- [ ] **先不管三维** — 二维的先做扎实，三维的放到下个节点以后\n",
+      "- 组会意见：先不扩数据集\n- **先不管三维** — 二维的先做扎实，三维的放到下个阶段以后\n",
     );
+    expect(groupText("note")).toContain("先不管三维");
   });
 
   it("edits the details of an item whose title was only derived, without writing a title into the file", async () => {
@@ -242,8 +241,8 @@ describe("the record panel", () => {
     await click(labelled(`${k("panel.editItemNamed")} 换损失函数再跑一遍`));
     expect(title().value).toBe("换损失函数再跑一遍");
     expect(details().value).toBe("换损失函数再跑一遍");
-    // 改着的时候不能换节：这一条在哪一节不在这里改
-    expect(labelled<HTMLSelectElement>(k("panel.itemSection")).disabled).toBe(true);
+    // 改着的时候不能换类型：任务还是备注不在这里改
+    expect(labelled<HTMLSelectElement>(k("panel.itemKind")).disabled).toBe(true);
     await enter(details(), "换成 Huber 损失再跑一遍\n先看梯度");
     await save();
     expect(mocks.disk.get(currentFile)).toBe(
@@ -308,19 +307,22 @@ describe("the record panel", () => {
     expect(container.querySelectorAll("form img")).toHaveLength(0);
   });
 
-  it("ticks a to-do, which then counts as progress", async () => {
+  it("ticks a task, which then moves to the completed group, and unticks it back", async () => {
     await open();
     await click(labelled(`${k("markDone")} 换损失函数再跑一遍`));
     expect(mocks.disk.get(currentFile)).toBe(CURRENT.replace("- [ ] 换损失函数再跑一遍", "- [x] 换损失函数再跑一遍"));
-    expect(sectionText("done")).toContain("换损失函数再跑一遍");
-    expect(sectionText("todo")).not.toContain("换损失函数再跑一遍");
+    expect(groupText("finished")).toContain("换损失函数再跑一遍");
+    expect(groupText("open")).not.toContain("换损失函数再跑一遍");
+    await click(labelled(`${k("markPending")} 换损失函数再跑一遍`));
+    expect(mocks.disk.get(currentFile)).toBe(CURRENT);
+    expect(groupText("open")).toContain("换损失函数再跑一遍");
   });
 
-  it("shows a sealed node for reading only", async () => {
+  it("shows a sealed stage for reading only", async () => {
     await open();
     await choose(labelled<HTMLSelectElement>(k("panel.choose")), "2026-11-14 组会");
-    expect(sectionText("done")).toContain("读完那篇综述");
-    expect(sectionText("todo")).toContain("当时没做完的事");
+    expect(groupText("finished")).toContain("读完那篇综述");
+    expect(groupText("open")).toContain("当时没做完的事");
     expect(container.textContent).toContain(`${k("panel.sealedHint")} 2026-11-14 组会`);
     // 没有表单、没有勾选框、没有「改」
     expect(container.querySelector("form")).toBeNull();
@@ -356,17 +358,17 @@ describe("the record panel", () => {
     expect(details().value).toBe("我的修改");
     // 取消以后看到的是文件现在的样子
     await click(button(k("panel.cancelEdit")));
-    expect(sectionText("next")).toContain("在 Obsidian 里加的一条");
+    expect(groupText("open")).toContain("在 Obsidian 里加的一条");
   });
 
   it("re-reads and asks for another click when a tick meets a file changed elsewhere", async () => {
     await open();
-    const elsewhere = CURRENT.replace("## 待办\n\n", "## 待办\n\n- [ ] 别处插在前面的一条\n");
+    const elsewhere = CURRENT.replace("## 任务\n\n", "## 任务\n\n- [ ] 别处插在前面的一条\n");
     mocks.disk.set(currentFile, elsewhere);
     await click(labelled(`${k("markDone")} 换损失函数再跑一遍`));
     expect(mocks.disk.get(currentFile)).toBe(elsewhere);
     expect(alerts()).toEqual([k("reloaded")]);
-    expect(sectionText("todo")).toContain("别处插在前面的一条");
+    expect(groupText("open")).toContain("别处插在前面的一条");
     // 再点一次，勾的是对的那一条
     await click(labelled(`${k("markDone")} 换损失函数再跑一遍`));
     expect(mocks.disk.get(currentFile)).toBe(elsewhere.replace("- [ ] 换损失函数再跑一遍", "- [x] 换损失函数再跑一遍"));
@@ -390,6 +392,6 @@ describe("the record panel", () => {
     expect(container.textContent).toContain(k("panel.emptyCurrent"));
     await enter(details(), "第一条");
     await save();
-    expect(mocks.disk.get(currentFile)).toContain("## 待办\n\n- [ ] 第一条\n");
+    expect(mocks.disk.get(currentFile)).toContain("## 任务\n\n- [ ] 第一条\n");
   });
 });

@@ -128,8 +128,8 @@ vi.mock("i18next", () => ({
   default: {
     t: (key: string, options: Record<string, string> = {}) =>
       key === "lookback.tabName"
-        ? `回看 · ${options.node} · ${options.board}`
-        : ({ "stageNode.types.meeting": "组会", "stageSummary.title": "阶段小结" }[key] ?? key),
+        ? `历史阶段 · ${options.node} · ${options.board}`
+        : ({ "stageNode.types.meeting": "组会", "stageSummary.title": "阶段总结" }[key] ?? key),
   },
 }));
 vi.mock("sonner", () => ({ toast: { info: mocks.info } }));
@@ -295,7 +295,7 @@ describe("looking back at a node", () => {
   it("is read-only in every way that matters: its own name, never unsaved, nothing to save", async () => {
     threeNodes();
     const board = (await openLookback(liveBoard()))!;
-    expect(board.tabName).toBe("回看 · 11-21 组会 · 白板");
+    expect(board.tabName).toBe("历史阶段 · 11-21 组会 · 白板");
     expect(board.title).toBe(board.tabName);
     expect(board.uri.scheme).toBe("draft");
     // 读的是快照里拼回来的内容，不是空白草稿；写不进去
@@ -476,8 +476,8 @@ describe("looking back at a node", () => {
     const legacy = { name: "2026-11-15 0930", manifest: { at: "2026-11-15T09:30:00+08:00", reason: "summary" } };
     expect(nodeLabel(named as never)).toBe("2026-11-21 组会");
     expect(nodeChip(named as never)).toBe("11-21 组会");
-    expect(nodeLabel(legacy as never)).toBe("11-15 09:30 阶段小结");
-    expect(nodeChip(legacy as never)).toBe("11-15 阶段小结");
+    expect(nodeLabel(legacy as never)).toBe("11-15 09:30 阶段总结");
+    expect(nodeChip(legacy as never)).toBe("11-15 阶段总结");
   });
 
   it("opens on the lookback board without activating or touching an open PDF tab in the same group or a split", async () => {

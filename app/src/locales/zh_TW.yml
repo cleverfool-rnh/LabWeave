@@ -3286,8 +3286,9 @@ research:
       aiNeedsWorkspace: AI 對話（打開白板後可用）
       files: 文件
       library: 文獻庫
-      summary: 階段小結
-      summaryNeedsWorkspace: 階段小結（打開白板後可用）
+      summary: 階段總結
+      summaryNeedsWorkspace: 階段總結（打開白板後可用）
+      tasks: 任務
       settings: 設置
     setRootFailed: "研究文件夾 {{path}} 暫時用不了：{{message}}"
     restoreFailed: "沒能重新打開白板 {{path}}：{{message}}"
@@ -4040,11 +4041,11 @@ research:
       done: "已記進活動記錄：{{mark}}（{{count}} 張）"
       outside: 這塊白板不在當前項目的文件夾裡，沒有記
   snapshot:
-    since: 自上次小結以來
+    since: 本階段變更
     counts: "新 {{added}} · 改 {{edited}} · 刪 {{removed}}"
-    sinceNodeHint: "和「{{title}}」定格時比：新加的卡片描邊，改過的右上角有個點，刪掉的留一個淡影"
-    sinceFirstHint: "還沒做過階段小結，先和最早的一份快照（{{time}}）比：新加的卡片描邊，改過的右上角有個點，刪掉的留一個淡影"
-    none: 還沒有快照。點左邊豎欄的「階段小結」定格一次，之後才能看「自上次小結以來」
+    sinceNodeHint: "與「{{title}}」的快照對比：新增的卡片有描邊，修改過的右上角有圓點，已刪除的保留淡影"
+    sinceFirstHint: "尚未總結，暫與最早的快照（{{time}}）對比：新增的卡片有描邊，修改過的右上角有圓點，已刪除的保留淡影"
+    none: 暫無快照。在左側欄的「階段總結」中保存一次快照後，才能查看「本階段變更」
     failed: "快照沒拍成：{{error}}"
     errors:
       noProject: 還沒有選項目文件夾，拍不了快照
@@ -4057,89 +4058,98 @@ research:
       weekly: 週報
       review: 自己覆盤
   lookback:
-    open: 回看
-    openHint: 看上一個節點定格時這塊白板的樣子，標出它比再前一個節點多了、改了、少了什麼；從那裡可以一個節點一個節點往回看
-    noNodeHint: 做過一次階段小結以後才能回看
-    tabName: "回看 · {{node}} · {{board}}"
-    previous: 上一個節點
-    next: 下一個節點
+    open: 歷史階段
+    openHint: 查看上一階段保存快照時這塊白板的樣子，並標出它相對再上一階段新增、修改、刪除的內容；可以逐個階段往前查看
+    noNodeHint: 完成一次階段總結後才能查看歷史階段
+    tabName: "歷史階段 · {{node}} · {{board}}"
+    previous: 上一階段
+    next: 下一階段
     now: 現在
-    nowHint: 關掉回看，回到現在的白板
-    since: "和「{{title}}」比"
+    nowHint: 退出歷史階段，回到當前白板
+    since: "與「{{title}}」對比"
     firstSnapshot: "{{time}} 的快照"
     first: 這是第一份記錄，前面沒有可以比的，卡片都算新加的
     counts: "新 {{added}} · 改 {{edited}} · 刪 {{removed}}"
     note: "當時寫的：{{note}}"
     report: 打開彙報
-    readOnly: 這是回看，只能看：在這裡的改動不會保存
-    failed: "回看沒打開：{{error}}"
+    readOnly: 歷史階段為只讀，在這裡的改動不會保存
+    failed: "歷史階段未能打開：{{error}}"
     errors:
-      noNode: 這個項目還沒有節點，先做一次階段小結
-      noBoard: 這個節點定格的時候，還沒有這塊白板（或者它那時叫別的名字）
+      noNode: 這個項目尚未總結，請先做一次階段總結
+      noBoard: 這個階段保存快照時還沒有這塊白板（或者它當時用的是別的名字）
   nodeRecord:
-    float: 便籤
-    toggleFloat: 便籤：隨手記待辦、進展、問題和下一步
-    noProject: 先選一個項目，再用便籤
-    short:
-      done: 進展
-      todo: 待辦
-      notes: 問題
-      next: 下一步
-    section:
-      done: 進展
-      todo: 待辦
-      notes: 問題與決定
-      next: 下一步
+    noProject: 請先選擇項目文件夾，再記錄任務和備註
+    tasks:
+      title: 任務
+      linkTo: "關聯到：{{label}}"
+      andMore: " 等 {{count}} 項"
+      linkLimit: "所選內容超過 {{count}} 項，僅關聯前 {{count}} 項。需要關聯更多時，可將它們放入一個分組框，再關聯到分組框"
+      unlink: 取消關聯
+      nothingSelected: 未選中
+      onlySelected: 所選內容
+      onlySelectedNow: "所選內容：{{label}}"
+      onlySelectedHint: 僅顯示與畫布上所選內容關聯的項
+      onlyCard: "僅顯示與「{{label}}」關聯的項，點擊取消"
+      onlyTag: "僅顯示帶 #{{tag}} 標籤的項"
+      empty: 暫無任務和備註。在上方輸入內容，按回車添加。
+      noMatch: 沒有符合篩選條件的項
+      clearFilter: 清除篩選
+      locate: "在畫布上定位「{{label}}」"
+      details: 查看詳細內容
+      detailsOf: "查看「{{text}}」的詳細內容"
+      add: 添加任務
+      ringOpen: "{{open}} 項未完成，共 {{total}} 項"
+      ringDone: "{{total}} 項任務均已完成"
+    kind:
+      task: 任務
+      note: 備註
+    group:
+      open: 任務
+      finished: 已完成
+      note: 備註
+    state:
+      open: 未完成
+      finished: 已完成
     placeholder:
-      done: 做完了什麼？敲一句，回車記下
-      todo: 要做什麼？敲一句，回車記下
-      notes: 碰到什麼問題、定了什麼？回車記下
-      next: 下一步打算做什麼？回車記下
+      task: 輸入任務，按回車添加；#標籤
+      note: 輸入備註，按回車添加；#標籤
     attach: 關聯當前內容
-    attachHint: 記的時候順手掛上眼前的東西：選中的卡片、打開的論文那一頁、正在看的筆記
-    noContext: 眼前沒有能關聯的東西（要是項目裡的白板、論文或筆記），這一條沒掛鏈接
-    pending: "{{count}} 件待辦"
-    sinceNode: "距上次小結 {{days}} 天"
-    sinceToday: 今天做過小結
-    noNode: 還沒做過小結
-    empty: 還沒記過東西。在上面敲一句，回車就記下了。
+    attachHint: 添加時關聯當前內容：所選卡片、正在閱讀的論文頁面或筆記
+    noContext: 當前沒有可關聯的內容（須為項目內的白板、論文或筆記），這一條未添加關聯
+    sinceNode: "本階段第 {{days}} 天"
+    noNode: 尚未總結
     more: "還有 {{count}} 條"
     less: 收起
     untitled: （沒有文字）
-    markDone: "把「{{text}}」勾成做完"
-    markPending: "把「{{text}}」改回沒做完"
+    markDone: "將「{{text}}」標記為已完成"
+    markPending: "將「{{text}}」標記為未完成"
     openFile: 打開記錄文件
-    minimize: 收起
-    expand: 展開
-    close: 關掉便籤
     reloaded: 記錄在別處改過，已經重新讀了一遍，請再點一次
     failed: "沒記成：{{error}}"
-    sealFailed: "節點已經定格了，但手填的記錄沒封存進去：{{error}}。處理好以後再定格一次，會補上。"
-    showAll: 查看全部：看全、改、貼圖，也能看以前的節點
-    inspect: "在記錄面板裡看「{{text}}」"
+    sealFailed: "快照已保存，但手填的記錄未能封存：{{error}}。處理後再保存一次快照即可補上。"
+    showAll: 查看全部：查看完整內容、修改、貼圖，也能查看以前的階段
     imageCount: "{{count}} 張圖"
     panel:
       title: 進展記錄
-      subtitle: 上個節點以後記的在「進行中」，定格時封存成一份，沒做完的帶到下一段
-      choose: 看哪一段
+      subtitle: 上次階段總結之後記的在「進行中」，階段總結時封存成一份，未完成的任務帶到下一階段
+      choose: 選擇階段
       current: 進行中
       sealed: 封存的，只能看
-      sealedHint: "這是「{{name}}」定格時封存的一份，只能看。要改，點下面的「打開原文件」。"
+      sealedHint: "這是「{{name}}」階段總結時封存的一份，只讀。需要修改時點下面的「打開原文件」。"
       missing: "「{{name}}」這份記錄的文件找不到了。"
       refresh: 刷新
       loading: 正在讀記錄
-      emptyCurrent: 這一段還沒記過東西。在下面填一條，或者用便籤隨手記。
-      emptySection:
-        done: 還沒有進展
-        todo: 沒有待辦
-        notes: 沒有問題和決定
-        next: 還沒寫下一步
+      emptyCurrent: 本階段還沒有記錄。在下方添加一條，或在右側欄的「任務」頁籤中記錄。
+      emptyGroup:
+        open: 沒有未完成的任務
+        finished: 沒有已完成的任務
+        note: 沒有備註
       addItem: 加一條
       editItem: 改這一條
       editItemNamed: "改「{{title}}」"
-      editHint: 只改這一條在文件裡佔的那幾行，別的內容不動。它在哪一節不在這裡改。
+      editHint: 只修改這一條在文件中佔的行，其他內容不變。類型不能在這裡修改。
       editConflict: 這份記錄在別處改過了，這次的修改存不進去。把要留的內容複製出來，點「取消修改」後重新改。
-      itemSection: 記到哪一節
+      itemKind: 類型
       itemTitle: 標題
       titlePlaceholder: 標題（不填就從內容裡提煉）
       itemDetails: 詳細內容
@@ -4168,7 +4178,7 @@ research:
       saveChanges: 保存修改
       otherLinks: 文件裡別處的鏈接
       openFile: 打開原文件
-      showFloat: 顯示便籤
+      showTasks: 打開「任務」頁籤
     errors:
       conflict: 記錄文件在別處改過了
       documentBusy: 記錄文件正開著，裡面有還沒保存的改動，先把它保存了
@@ -4183,9 +4193,9 @@ research:
       tooManyImages: 一次最多選 12 張圖片
       clipboardImageFailed: 剪貼板裡的圖片讀不出來
   stageReview:
-    title: 階段小結 · 整理
-    sinceNode: "和「{{title}}」定格時比"
-    sinceFirst: "還沒做過小結，和最早的一份快照（{{time}}）比"
+    title: 階段總結 · 整理
+    sinceNode: "與「{{title}}」的快照對比"
+    sinceFirst: "尚未總結，與最早的快照（{{time}}）對比"
     sinceNothing: 還沒有快照，白板上的卡片都算新加的
     thisBoard: 這塊白板
     onlySelected: 只講選中的
@@ -4197,26 +4207,25 @@ research:
     removed: "另有 {{count}} 張刪掉的，畫布上留著淡影"
     elsewhere: 別的白板、論文和筆記
     records: 你記的
-    recordDone: 已勾完成
     boardCounts: "白板：新 {{added}} · 改 {{edited}} · 刪 {{removed}}"
     paperCounts: "論文：{{annotations}} 條批註 · {{excerpts}} 段摘錄"
     noteSaved: 筆記：改過
-    empty: 上次小結以來沒有記到變化。可以直接定格，也可以先退出去幹活。
+    empty: 本階段沒有記錄到變更。可以直接保存快照，也可以先退出整理。
     notePlaceholder: 這次想講什麼？敲幾句大白話就行，可以不填
     type: 這次是
     picked: "講 {{picked}} / {{total}}"
-    freeze: 只定格
-    freezeHint: 拍一份節點快照，不讓 AI 寫。之後的對比從這裡算起
-    summarize: 定格並生成彙報
-    summarizeHint: 定格以後在後臺生成報告和 PPT，放進項目的「彙報」文件夾
-    frozen: "已定格「{{title}}」，之後的對比從這裡算起"
+    freeze: 僅保存快照
+    freezeHint: 保存本階段的快照，不生成彙報。之後的變更從這裡起算
+    summarize: 保存快照並生成彙報
+    summarizeHint: 保存快照後在後臺生成報告和 PPT，存入項目的「彙報」文件夾
+    frozen: "已保存「{{title}}」的快照，之後的變更從這裡起算"
     leave: 退出整理
-    toggleBusy: 正在做階段小結的整理，退出整理後再用這個開關
+    toggleBusy: 正在整理階段總結，退出整理後才能使用這個開關
     failed: "沒做成：{{error}}"
     errors:
-      outside: 這塊白板不在當前項目裡，做不了階段小結
+      outside: 這塊白板不在當前項目裡，無法做階段總結
   stageSummary:
-    title: 階段小結
+    title: 階段總結
     errors:
       noProject: 還沒有選項目文件夾
   report:
@@ -4236,9 +4245,9 @@ research:
     cancel: 取消
     close: 關閉
     errors:
-      busy: 上一份彙報還在生成，等它完成或取消後再試。這次可以先「只定格」
+      busy: 上一份彙報還在生成，等它完成或取消後再試。這次可以先「僅保存快照」
       nothingPicked: 一條都沒勾，也沒寫想講什麼，沒有可以寫的。勾幾條或者敲兩句再試
-      aiNotConfigured: 還沒配好 AI 接口。先在設置的「AI」裡填好接口和模型；這次可以先「只定格」
+      aiNotConfigured: 還沒配好 AI 接口。先在設置的「AI」裡填好接口和模型；這次可以先「僅保存快照」
       rateLimited: AI 接口說請求太頻繁，過一會兒再試
       network: 連不上 AI 接口，檢查網絡和接口設置
       timeout: AI 太久沒寫完。過一會兒再試，或者少勾幾條

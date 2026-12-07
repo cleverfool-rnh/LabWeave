@@ -1,6 +1,7 @@
 import { Project, service } from "@/core/Project";
 import { renderLookbackTransition } from "@/core/research/LookbackTransition";
 import { renderSinceLast } from "@/core/research/SnapshotDiff";
+import { renderTaskRings } from "@/core/research/TaskRing";
 import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
@@ -191,6 +192,8 @@ export class Renderer {
     this.renderTags(viewRectangle);
     // 开着「自上次以来」时，标出和最近一份快照比新加、改过、删掉的卡片
     renderSinceLast(this.project, viewRectangle);
+    // 关联了任务的卡片右上角画进度环；导出图片时不画
+    if (!this.forSnapshot) renderTaskRings(this.project, viewRectangle);
     // debug
 
     // debugRender();
@@ -198,6 +201,8 @@ export class Renderer {
 
   /** 只画这些对象。平时是 null，出图时临时设上（renderStageForSnapshot） */
   private only: ReadonlySet<StageObject> | null = null;
+  /** 正在出图（renderStageForSnapshot）：操作时才有的标记不画 */
+  private forSnapshot = false;
 
   // 是否超出了视野之外
   isOverView(viewRectangle: Rectangle, entity: StageObject): boolean {
@@ -216,10 +221,12 @@ export class Renderer {
       this.project.shapeRenderer.renderRect(this.transformWorld2View(viewRectangle), background, Color.Transparent, 0);
     }
     this.only = only;
+    this.forSnapshot = true;
     try {
       this.renderStageElementsWithoutReactions(viewRectangle);
     } finally {
       this.only = null;
+      this.forSnapshot = false;
     }
   }
 

@@ -22,7 +22,6 @@ import { Settings } from "@/core/service/Settings";
 import { findTabGroupByTabId, getTabGroups, separateFixedSideGroups, type FixedSideEdge } from "@/core/TabGroup";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { LibraryTab, openLibraryTab, warmLibrary } from "@/core/research/LibraryTab";
-import { toggleRecordFloat, useRecordFloatOpen } from "@/core/research/NodeRecordFloat";
 import { activeTabAtom, tabGroupRootAtom, tabsAtom } from "@/state";
 import SettingsWindow from "@/sub/SettingsWindow";
 import { cn } from "@/utils/cn";
@@ -35,11 +34,11 @@ import {
   FolderSearch,
   LayoutDashboard,
   Library,
+  ListTodo,
   LoaderCircle,
   MessageSquareText,
   Plus,
   Settings as SettingsIcon,
-  StickyNote,
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -274,7 +273,6 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   const [popoverOpen, setPopoverOpen] = useAtom(workspacePopoverOpenAtom);
   const workspaceButtonRef = useRef<HTMLButtonElement>(null);
   const review = useAtomValue(stageReviewAtom);
-  const noteOpen = useRecordFloatOpen();
   // 启动一秒后（让开恢复标签页那一阵）先把文献库读好，第一次点开直接有内容
   useEffect(() => {
     const timer = setTimeout(warmLibrary, 1000);
@@ -282,7 +280,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   }, []);
 
   // 面板在侧栏里时，按钮亮着表示「侧栏显示着，最前面就是它」；不在侧栏里（定制成了浮动等）时，打开着就算
-  const panelShown = (panel: "files" | "ai") => {
+  const panelShown = (panel: "files" | "ai" | "tasks") => {
     const tab = findResearchPanelTab(panel, tabs);
     if (!tab) return false;
     const group = findTabGroupByTabId(root, tab.id);
@@ -397,9 +395,13 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         >
           <ClipboardList />
         </RailButton>
-        {/* 便签：随手记待办、进展、问题、下一步，记下的在定格时跟着节点封存 */}
-        <RailButton label={t("nodeRecord.toggleFloat")} active={noteOpen} onClick={toggleRecordFloat}>
-          <StickyNote />
+        {/* 任务：打开右侧栏的「任务」页签，随手记任务和备注，记下的在阶段总结时跟着封存 */}
+        <RailButton
+          label={t("shell.rail.tasks")}
+          active={panelShown("tasks")}
+          onClick={() => emitResearchEvent("toggleTasks")}
+        >
+          <ListTodo />
         </RailButton>
         {!docked && (
           <div className="bg-border/80 my-[calc(0.125rem*var(--pg-ui-scale,1))] h-px w-[calc(1.25rem*var(--pg-ui-scale,1))]" />

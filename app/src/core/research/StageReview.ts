@@ -27,8 +27,8 @@ import {
   recordPath,
   sealNodeRecord,
   type NodeRecord,
+  type RecordKind,
   type RecordLink,
-  type RecordSection,
 } from "./NodeRecord";
 import { compareSnapshots, readActivityLog, recordLink, type ReportSource } from "./ReportTools";
 import { ResearchFolder } from "./ResearchFolder";
@@ -61,8 +61,8 @@ export interface ReviewItem {
   counts?: Record<string, number>;
   /** 点了跳到哪 */
   link?: string;
-  /** 手填的记录：在哪一节、勾没勾、关联了什么 */
-  record?: { section: RecordSection; done: boolean; links: readonly RecordLink[] };
+  /** 手填的记录：任务还是备注、完成没有、打了什么标签、关联了什么 */
+  record?: { kind: RecordKind; done: boolean; tags: readonly string[]; links: readonly RecordLink[] };
 }
 
 /**
@@ -80,7 +80,7 @@ export function recordItems(root: string, record: NodeRecord | undefined, file: 
       title: item.summary || item.text.split("\n")[0],
       ...(item.text && { text: item.text }),
       link: recordLink(root, { file }),
-      record: { section: item.section, done: item.done, links: item.links },
+      record: { kind: item.kind, done: item.done, tags: item.tags, links: item.links },
     });
   }
   return [...listed.values()];
@@ -262,7 +262,7 @@ export interface StageReviewState {
   dropped: ReadonlySet<string>;
   /** 别的白板、论文、笔记：进来时算一次 */
   others: readonly ReviewItem[];
-  /** 你自己手填的记录里的事项：这个节点定格以后会封存进去的那些。便签里记了新的会跟着变 */
+  /** 你自己手填的记录里的事项：这个节点定格以后会封存进去的那些。「任务」页签里记了新的会跟着变 */
   records: readonly ReviewItem[];
   /** 别的白板和基准比出来的细节，写汇报时当材料 */
   boards: readonly ComparedBoard[];
@@ -367,7 +367,7 @@ async function reviewRecords(root: string, type: NodeType): Promise<ReviewItem[]
   return recordItems(root, previewSealed(current, before, title), recordPath(before ? title : CURRENT_RECORD));
 }
 
-/** 便签里记了新的、勾了一条：整理着的话把「你记的」那一组重新读一遍。没在整理时什么都不做 */
+/** 「任务」页签里记了新的、勾了一条：整理着的话把「你记的」那一组重新读一遍。没在整理时什么都不做 */
 export async function refreshReviewRecords(): Promise<void> {
   const state = store.get(stageReviewAtom);
   if (!state) return;
