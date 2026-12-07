@@ -164,6 +164,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LayoutPanelTop,
+  Lightbulb,
   Link,
   Lock,
   LucideProps,
@@ -185,6 +186,7 @@ import {
   MoveUp,
   MoveUpRight,
   Network,
+  NotebookPen,
   OctagonX,
   Package,
   Palette,
@@ -398,6 +400,21 @@ const researchKeyBinds: KeyBindItem[] = [
     icon: FolderTree,
     when: whenAlways,
     onPress: () => emitResearchEvent("toggleFiles"),
+  },
+  {
+    id: "researchOpenInspiration",
+    defaultKey: "C-4",
+    icon: Lightbulb,
+    when: whenAlways,
+    onPress: () => emitResearchEvent("openInspiration"),
+  },
+  // 只在程序里有用（不是全局快捷键）：在 PDF、笔记、白板里弹出「记一笔」小窗
+  {
+    id: "researchQuickCapture",
+    defaultKey: "C-S-k",
+    icon: NotebookPen,
+    when: whenAlways,
+    onPress: () => emitResearchEvent("quickCapture"),
   },
   {
     id: "newResearchWorkspace",

@@ -1,0 +1,488 @@
+import z from "zod";
+import { parseWebUrl } from "./InspirationLinks";
+import { under } from "./ProjectRecord";
+import { WORKBENCH_DIR } from "./ResearchShell";
+
+/*
+ * 灵感库：还没想清楚、暂时不上白板的想法、疑问、待办。属于整个项目，存成项目文件夹里的一个文件，
+ * 不进哪一块白板。每次改动都先重读盘上的文件再改，别处（另一个窗口、同步盘）改过的不会被冲掉。
+ *
+ * 一条灵感 = 一句话 + 标签 + 图 + 出处 + 相关链接。出处可以是项目里的 PDF、笔记、白板，
+ * 也可以是网页、视频（带时间点），或者「组会上王老师提的」这种随手写的一句。
+ */
+
+export const INSPIRATION_KINDS = ["idea", "question", "todo"] as const;
+export type InspirationKind = (typeof INSPIRATION_KINDS)[number];
+
+export const INSPIRATION_SOURCE_KINDS = ["pdf", "markdown", "board", "web", "video", "ai", "other"] as const;
+export type InspirationSourceKind = (typeof INSPIRATION_SOURCE_KINDS)[number];
+
+export const MAX_INSPIRATION_IMAGES = 9;
+export const MAX_INSPIRATION_LINKS = 10;
+export const MAX_TAG_LENGTH = 40;
+export const MAX_QUOTE_LENGTH = 2000;
+/** 贴进来的图存在这里，和灵感库的文件放在一起，不在文件面板里出现 */
+export const INSPIRATION_ATTACHMENT_DIRECTORY = `${WORKBENCH_DIR}/灵感库附件`;
+
+const placementSchema = z.object({
+  /** 发过去时那块白板的名字 */
+  board: z.string(),
+  /** 白板文件相对项目文件夹的路径；还没存过的草稿是 "" */
+  path: z.string().default(""),
+  nodeId: z.string(),
+  at: z.string(),
+});
+
+const sourceSchema = z.object({
+  kind: z.enum(INSPIRATION_SOURCE_KINDS),
+  /** 文件：相对项目文件夹的路径；网页、视频：网址；其他：空 */
+  ref: z.string().default(""),
+  /** 文件名、网页标题；「其他」是用户写的那句 */
+  title: z.string(),
+  page: z.number().int().positive().optional(),
+  /** 视频时间点，单位秒 */
+  time: z.number().int().nonnegative().optional(),
+  /** 原文：PDF 里选中的、论坛里复制的 */
+  quote: z.string().max(MAX_QUOTE_LENGTH).optional(),
+});
+
+const linkSchema = z.object({ url: z.string(), title: z.string().default("") });
+
+const imageSchema = z.object({
+  /** 相对项目文件夹 */
+  path: z.string().min(1),
+  width: z.number(),
+  height: z.number(),
+  /** 说明，搜索和 AI 用 */
+  alt: z.string().default(""),
+});
+
+const inspirationSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(INSPIRATION_KINDS),
+  text: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  /** 只有待办用 */
+  done: z.boolean().default(false),
+  /** 发到过哪些白板；空的就是还没上过白板 */
+  placed: z.array(placementSchema).default([]),
+  /** 用 / 分层，比如「方法/位置编码」 */
+  tags: z.array(z.string().min(1).max(MAX_TAG_LENGTH)).default([]),
+  images: z.array(imageSchema).max(MAX_INSPIRATION_IMAGES).default([]),
+  source: sourceSchema.optional(),
+  links: z.array(linkSchema).max(MAX_INSPIRATION_LINKS).default([]),
+  /** 勾上的每次和 AI 对话都附上（下一步接 AI 时用） */
+  forAi: z.boolean().default(false),
+  /** 「先不想了，但留着」 */
+  archivedAt: z.string().optional(),
+  /** AI 记的要用户点「留下」才算数（下一步接 AI 时用） */
+  author: z.enum(["user", "ai"]).default("user"),
+});
+
+/*
+ * 版本号：zod 的 z.object 会丢掉不认识的字段，加了字段不升版本的话，
+ * 旧版程序（比如同步盘另一头的电脑）改一次，新字段就没了。升了版本，旧版读到会报错，不会覆盖。
+ * 版本 1 只是少了后来加的字段，按默认值补上就是版本 2。
+ */
+const FILE_VERSION = 2;
+const fileSchema = z.object({
+  version: z.union([z.literal(1), z.literal(FILE_VERSION)]),
+  items: z.array(inspirationSchema),
+});
+
+export type InspirationPlacement = z.infer<typeof placementSchema>;
+export type InspirationSource = z.infer<typeof sourceSchema>;
+export type InspirationLink = z.infer<typeof linkSchema>;
+export type InspirationImage = z.infer<typeof imageSchema>;
+export type Inspiration = z.infer<typeof inspirationSchema>;
+
+export const INSPIRATION_FILE = `${WORKBENCH_DIR}/灵感库.json`;
+export const INSPIRATION_CHANGED_EVENT = "research:inspiration-changed";
+
+export const inspirationPath = (root: string) => under(root, INSPIRATION_FILE);
+
+/** 读写灵感库文件用的接口，路径都是完整路径。默认是桌面端的文件接口，测试里换成假的 */
+export interface InspirationFiles {
+  /** 文件不存在给 undefined */
+  read(path: string): Promise<string | undefined>;
+  /** 文件夹不存在会先建；要么整份写成，要么原文件不动 */
+  write(path: string, text: string): Promise<void>;
+}
+
+const desktopFiles: InspirationFiles = {
+  async read(path) {
+    const fs = await import("@tauri-apps/plugin-fs");
+    return (await fs.exists(path)) ? fs.readTextFile(path) : undefined;
+  },
+  async write(path, text) {
+    const fs = await import("@tauri-apps/plugin-fs");
+    const folder = path.slice(0, path.lastIndexOf("/"));
+    if (!(await fs.exists(folder))) await fs.mkdir(folder, { recursive: true });
+    // 先写到旁边的临时文件再改名：写到一半断电或退出，原来那份还在
+    const temporary = `${folder}/.灵感库.${crypto.randomUUID()}.tmp`;
+    let published = false;
+    try {
+      await fs.writeTextFile(temporary, text);
+      await fs.rename(temporary, path);
+      published = true;
+    } finally {
+      if (!published && (await fs.exists(temporary))) await fs.remove(temporary);
+    }
+  },
+};
+
+/** 文件还没有时是空的；内容不是我们写的样子就报错，不当成空的（否则下一次保存会把它盖掉） */
+export function parseInspirations(text: string | undefined): Inspiration[] {
+  if (text === undefined || text.trim() === "") return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("inspiration.corrupt");
+  }
+  const parsed = fileSchema.safeParse(data);
+  if (!parsed.success) {
+    const version = (data as { version?: unknown } | null)?.version;
+    throw new Error(
+      typeof version === "number" && version > FILE_VERSION ? "inspiration.newer" : "inspiration.corrupt",
+    );
+  }
+  return parsed.data.items;
+}
+
+export function serializeInspirations(items: Inspiration[]): string {
+  return `${JSON.stringify({ version: FILE_VERSION, items }, null, 2)}\n`;
+}
+
+export async function loadInspirations(root: string, files: InspirationFiles = desktopFiles): Promise<Inspiration[]> {
+  if (!root) return [];
+  return parseInspirations(await files.read(inspirationPath(root)));
+}
+
+// 同一个项目的改动排队做，免得两次「读了再写」交叉，后一次把前一次冲掉
+const queues = new Map<string, Promise<unknown>>();
+const pendingWrites = new Set<Promise<unknown>>();
+
+/** 退出前等还在写的灵感库落盘 */
+export async function flushInspirationWrites(): Promise<void> {
+  while (pendingWrites.size > 0) {
+    await Promise.allSettled([...pendingWrites]);
+  }
+}
+
+function notifyChanged(root: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(INSPIRATION_CHANGED_EVENT, { detail: { root } }));
+}
+
+function mutate<T>(
+  root: string,
+  files: InspirationFiles,
+  change: (items: Inspiration[]) => { items: Inspiration[]; result: T },
+): Promise<T> {
+  if (!root) return Promise.reject(new Error("inspiration.noProject"));
+  const path = inspirationPath(root);
+  const previous = queues.get(path) ?? Promise.resolve();
+  const task = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const { items, result } = change(parseInspirations(await files.read(path)));
+      await files.write(path, serializeInspirations(items));
+      notifyChanged(root);
+      return result;
+    });
+  const settled = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(path, settled);
+  pendingWrites.add(settled);
+  void settled.then(() => {
+    pendingWrites.delete(settled);
+    if (queues.get(path) === settled) queues.delete(path);
+  });
+  return task;
+}
+
+function changeOne(items: Inspiration[], id: string, change: (item: Inspiration) => Inspiration) {
+  const index = items.findIndex((item) => item.id === id);
+  // 这张卡在别处被删了
+  if (index < 0) throw new Error("inspiration.missing");
+  const next = change(items[index]);
+  return { items: items.map((item, at) => (at === index ? next : item)), result: next };
+}
+
+/** 标签写法统一：去掉开头的 #、前后空白和多余的 /，最长 40 个字；不成样子的给 "" */
+export function normalizeTag(raw: string): string {
+  const tag = raw
+    .trim()
+    .replace(/^#+/, "")
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("/");
+  return [...tag].slice(0, MAX_TAG_LENGTH).join("").replace(/\/$/, "");
+}
+
+// # 前面是开头、空白或中文都行（「很好#可视化」）；跟在英文字母、数字、/ 后面的不算（C#、网址里的 #锚点）
+const TAG_PATTERN = /(^|[^A-Za-z0-9_/&?=#:.-])#([\p{L}\p{N}\p{M}_\-+./]+)/gu;
+
+function cleanTag(raw: string): string {
+  const tag = normalizeTag(raw.replace(/[./]+$/, ""));
+  // #123 多半是 Issue 编号、第几条，不是标签
+  return /^\d+$/.test(tag) ? "" : tag;
+}
+
+/**
+ * 从正文里拿出 #标签。写在末尾的一串标签从正文里去掉；写在句子中间的只去掉 #，字留着，
+ * 「看看 #RoPE 的外推 #方法」→ 正文「看看 RoPE 的外推」，标签 RoPE、方法。
+ */
+export function extractTags(text: string): { text: string; tags: string[] } {
+  const matches = [...text.matchAll(TAG_PATTERN)]
+    .map((match) => {
+      const start = match.index + match[1].length;
+      return { start, end: start + 1 + match[2].length, tag: cleanTag(match[2]), word: match[2] };
+    })
+    .filter((match) => match.tag);
+  if (!matches.length) return { text, tags: [] };
+  // 从最后一个往前数：中间只隔着空白、并且一直到结尾都是标签的，算末尾那一串
+  let trailingFrom = matches.length;
+  let tail = text.length;
+  for (let index = matches.length - 1; index >= 0; index--) {
+    if (text.slice(matches[index].end, tail).trim()) break;
+    trailingFrom = index;
+    tail = matches[index].start;
+  }
+  let result = "";
+  let cursor = 0;
+  for (const [index, match] of matches.entries()) {
+    if (index >= trailingFrom) break;
+    result += `${text.slice(cursor, match.start)}${match.word.replace(/[./]+$/, "")}`;
+    cursor = match.end - (match.word.length - match.word.replace(/[./]+$/, "").length);
+  }
+  result += text.slice(cursor, trailingFrom < matches.length ? matches[trailingFrom].start : text.length);
+  return {
+    text: result.trimEnd(),
+    tags: mergeTags(
+      [],
+      matches.map((match) => match.tag),
+    ),
+  };
+}
+
+function mergeTags(...lists: string[][]): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const raw of lists.flat()) {
+    const tag = normalizeTag(raw);
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(tag);
+  }
+  return merged;
+}
+
+function cleanLinks(links: InspirationLink[]): InspirationLink[] {
+  const seen = new Set<string>();
+  const kept: InspirationLink[] = [];
+  for (const link of links) {
+    const url = parseWebUrl(link.url)?.href;
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    kept.push({ url, title: link.title.trim() });
+  }
+  if (kept.length > MAX_INSPIRATION_LINKS) throw new Error("inspiration.tooManyLinks");
+  return kept;
+}
+
+function cleanSource(source: InspirationSource | undefined): InspirationSource | undefined {
+  if (!source) return undefined;
+  const quote = source.quote?.trim().slice(0, MAX_QUOTE_LENGTH);
+  const web = source.kind === "web" || source.kind === "video";
+  // 网页、视频的出处只收 http / https 的网址
+  const ref = web ? (parseWebUrl(source.ref)?.href ?? "") : source.ref.trim();
+  if (web && !ref) throw new Error("inspiration.badLink");
+  const title = source.title.trim();
+  if (!title && !ref && !quote) return undefined;
+  return {
+    kind: source.kind,
+    ref,
+    title,
+    ...(source.page !== undefined && { page: source.page }),
+    ...(source.time !== undefined && { time: Math.max(0, Math.floor(source.time)) }),
+    ...(quote && { quote }),
+  };
+}
+
+function checkImages(images: InspirationImage[]): InspirationImage[] {
+  const unique = images.filter((image, index) => images.findIndex((other) => other.path === image.path) === index);
+  if (unique.length > MAX_INSPIRATION_IMAGES) throw new Error("inspiration.tooManyImages");
+  return unique;
+}
+
+/** 一句话、图、出处、链接一样都没有，就是空的 */
+const isEmpty = (item: Pick<Inspiration, "text" | "images" | "links" | "source">) =>
+  !item.text && !item.images.length && !item.links.length && !item.source;
+
+export interface InspirationDraft {
+  kind: InspirationKind;
+  text: string;
+  tags?: string[];
+  images?: InspirationImage[];
+  source?: InspirationSource;
+  links?: InspirationLink[];
+}
+
+/** 新记一条，排在最前面。正文里的 #标签 拿出来放进标签 */
+export function addInspiration(
+  root: string,
+  draft: InspirationDraft,
+  files: InspirationFiles = desktopFiles,
+): Promise<Inspiration> {
+  let item: Inspiration;
+  try {
+    const { text, tags } = extractTags(draft.text.trim());
+    const now = new Date().toISOString();
+    item = {
+      id: crypto.randomUUID(),
+      kind: draft.kind,
+      text: text.trim(),
+      createdAt: now,
+      updatedAt: now,
+      done: false,
+      placed: [],
+      tags: mergeTags(draft.tags ?? [], tags),
+      images: checkImages(draft.images ?? []),
+      links: cleanLinks(draft.links ?? []),
+      forAi: false,
+      author: "user",
+    };
+    const source = cleanSource(draft.source);
+    if (source) item.source = source;
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  if (isEmpty(item)) return Promise.reject(new Error("inspiration.empty"));
+  return mutate(root, files, (items) => ({ items: [item, ...items], result: item }));
+}
+
+export interface InspirationPatch {
+  kind?: InspirationKind;
+  text?: string;
+  done?: boolean;
+  tags?: string[];
+  images?: InspirationImage[];
+  /** null 表示去掉出处 */
+  source?: InspirationSource | null;
+  links?: InspirationLink[];
+  archived?: boolean;
+}
+
+export function updateInspiration(
+  root: string,
+  id: string,
+  patch: InspirationPatch,
+  files: InspirationFiles = desktopFiles,
+): Promise<Inspiration> {
+  return mutate(root, files, (items) =>
+    changeOne(items, id, (item) => {
+      const kind = patch.kind ?? item.kind;
+      const extracted = patch.text === undefined ? undefined : extractTags(patch.text.trim());
+      const next: Inspiration = {
+        ...item,
+        kind,
+        text: extracted ? extracted.text.trim() : item.text,
+        // 改成不是待办的，勾选没有意义，去掉
+        done: kind === "todo" ? (patch.done ?? item.done) : false,
+        tags: mergeTags(patch.tags ?? item.tags, extracted?.tags ?? []),
+        images: patch.images ? checkImages(patch.images) : item.images,
+        links: patch.links ? cleanLinks(patch.links) : item.links,
+        updatedAt: new Date().toISOString(),
+      };
+      if (patch.source !== undefined) {
+        const source = cleanSource(patch.source ?? undefined);
+        if (source) next.source = source;
+        else delete next.source;
+      }
+      if (patch.archived === true) next.archivedAt = item.archivedAt ?? next.updatedAt;
+      else if (patch.archived === false) delete next.archivedAt;
+      if (isEmpty(next)) throw new Error("inspiration.empty");
+      return next;
+    }),
+  );
+}
+
+/** 已经不在了也算删成了。图片不删：别的卡片可能也在用 */
+export function removeInspiration(root: string, id: string, files: InspirationFiles = desktopFiles): Promise<void> {
+  return mutate(root, files, (items) => ({ items: items.filter((item) => item.id !== id), result: undefined }));
+}
+
+/** 记下这张卡发到了哪块白板。卡片留在库里，界面上归到「已上白板」 */
+export function markInspirationPlaced(
+  root: string,
+  id: string,
+  placement: Omit<InspirationPlacement, "at">,
+  files: InspirationFiles = desktopFiles,
+): Promise<Inspiration> {
+  return mutate(root, files, (items) =>
+    changeOne(items, id, (item) => ({
+      ...item,
+      placed: [...item.placed, { ...placement, at: new Date().toISOString() }],
+    })),
+  );
+}
+
+/** 「已上白板」的标记去掉，卡片回到待整理的那一堆（白板上的节点不动） */
+export function clearInspirationPlaced(
+  root: string,
+  id: string,
+  files: InspirationFiles = desktopFiles,
+): Promise<Inspiration> {
+  return mutate(root, files, (items) => changeOne(items, id, (item) => ({ ...item, placed: [] })));
+}
+
+export type InspirationStatus = "open" | "placed" | "archived";
+
+const localDay = (iso: string) => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : date.toDateString();
+};
+
+/**
+ * 待整理、已上白板、归档。勾完的待办当天还留在原处（划掉、变淡），过了这一天自动算归档。
+ */
+export function inspirationStatus(item: Inspiration, now = new Date()): InspirationStatus {
+  if (item.archivedAt) return "archived";
+  if (item.kind === "todo" && item.done && localDay(item.updatedAt) !== now.toDateString()) return "archived";
+  return item.placed.length ? "placed" : "open";
+}
+
+/** 标签本身和它上面的每一层：「方法/位置编码」→ 方法、方法/位置编码 */
+export function tagPrefixes(tag: string): string[] {
+  const parts = tag.split("/");
+  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+}
+
+/** 卡片有没有这个标签：标签树上点「方法」，「方法/位置编码」也算 */
+export function hasTag(item: Inspiration, tag: string): boolean {
+  const key = tag.toLowerCase();
+  return item.tags.some((own) => tagPrefixes(own.toLowerCase()).includes(key));
+}
+
+/** 搜索时比对的文字：正文、原文、标签、出处、网址、图片说明 */
+export function inspirationSearchText(item: Inspiration): string {
+  return [
+    item.text,
+    item.tags.join(" "),
+    item.source?.title,
+    item.source?.ref,
+    item.source?.quote,
+    ...item.links.flatMap((link) => [link.url, link.title]),
+    ...item.images.map((image) => image.alt),
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .toLowerCase();
+}

@@ -37,6 +37,7 @@ import {
   FolderOpen,
   Image as ImageIcon,
   Languages,
+  Lightbulb,
   LocateFixed,
   MoreHorizontal,
   PencilLine,
@@ -640,7 +641,7 @@ function PreviewSelection({
           role="toolbar"
           aria-label={t("selection.menu")}
           className="bg-popover text-popover-foreground absolute z-40 flex items-center gap-0.5 rounded-lg border p-1 shadow-lg"
-          style={{ left: Math.max(8, Math.min(menu.center - 110, width - 228)), top: Math.max(4, menu.top - 44) }}
+          style={{ left: Math.max(8, Math.min(menu.center - 160, width - 328)), top: Math.max(4, menu.top - 44) }}
         >
           <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs" onClick={() => setTranslation(menu)}>
             <Languages />
@@ -657,6 +658,23 @@ function PreviewSelection({
           >
             <Bot />
             {t("selection.askAi")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs"
+            onClick={() => {
+              const text = menu.text;
+              setMenu(undefined);
+              void import("./InspirationCapture")
+                .then(({ captureSelection }) =>
+                  captureSelection({ kind: "markdown", path, title: title.replace(/\.md$/i, ""), text }),
+                )
+                .catch((error) => toast.error(documentError(error)));
+            }}
+          >
+            <Lightbulb />
+            {t("selection.capture")}
           </Button>
           <Button
             variant="ghost"

@@ -45,6 +45,8 @@ export const RESEARCH_EVENTS = {
   toggleFiles: "research:toggle-files",
   toggleAI: "research:toggle-ai",
   toggleTasks: "research:toggle-tasks",
+  openInspiration: "research:open-inspiration",
+  quickCapture: "research:quick-capture",
   focusWorkspace: "research:focus-workspace",
   newWorkspace: "research:new-workspace",
   chooseFolder: "research:choose-folder",

@@ -667,6 +667,15 @@ export function registerResearchSession() {
       "toggleTasks",
       handle(() => toggleResearchPanel("tasks")),
     ),
+    // 灵感库页和「记一笔」小窗用到才加载
+    onResearchEvent(
+      "openInspiration",
+      handle(async () => (await import("./InspirationTab")).openInspirationTab()),
+    ),
+    onResearchEvent(
+      "quickCapture",
+      handle(async () => (await import("./InspirationCapture")).openQuickCapture()),
+    ),
     registerSidePanels(),
   ];
   window.addEventListener(RESEARCH_FILES_CHANGED_EVENT, bumpFilesVersion);
