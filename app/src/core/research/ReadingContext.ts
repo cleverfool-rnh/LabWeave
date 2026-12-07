@@ -107,7 +107,12 @@ export function askAiAboutSelection(input: { text: string; path: string; title: 
     page: input.page,
     interpolation: { escapeValue: false },
   });
-  const quote = [...input.text.trim().split(/\r?\n/), citation].map((line) => `> ${line}`).join("\n");
+  askAiAboutQuote([...input.text.trim().split(/\r?\n/), citation]);
+}
+
+/** 把几行字作为引用填进 AI 窗口的输入框（灵感卡片上的「问 AI」也用它） */
+export function askAiAboutQuote(lines: string[]): void {
+  const quote = lines.map((line) => `> ${line}`).join("\n");
   store.set(selectionDraftsAtom, (drafts) => [...drafts, quote]);
   void import("@/sub/AIWindow").then(({ default: AIWindow }) => AIWindow.open());
 }

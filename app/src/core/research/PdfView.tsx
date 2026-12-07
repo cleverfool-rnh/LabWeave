@@ -587,6 +587,21 @@ export function PdfReaderContent({
         selection?.clear();
       })
       .catch(reportToast);
+  const capture = () =>
+    void selectedPassage()
+      .then(async (passage) => {
+        if (!passage) return;
+        const { captureSelection } = await import("./InspirationCapture");
+        await captureSelection({
+          kind: "pdf",
+          path: tab.path,
+          title: tab.title.replace(/\.pdf$/i, ""),
+          text: passage.text,
+          page: passage.page,
+        });
+        selection?.clear();
+      })
+      .catch(reportToast);
   const sendToBoard = (item: PdfAnnotation, board: BoardChoice) => {
     const page = pdf.pages[item.position.pageIndex];
     if (!page) return;
@@ -966,6 +981,7 @@ export function PdfReaderContent({
             copy={copy}
             onTranslate={canCopyContents ? translate : undefined}
             onAskAi={canCopyContents ? askAi : undefined}
+            onCapture={canCopyContents ? capture : undefined}
             onSend={canCopyContents ? sendToBoard : undefined}
           />
           {translation && (

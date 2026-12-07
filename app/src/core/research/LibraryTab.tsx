@@ -3,6 +3,7 @@ import { TabWorkspace } from "@/core/TabWorkspace";
 import { Settings } from "@/core/service/Settings";
 import { store, tabsAtom } from "@/state";
 import i18next from "i18next";
+import { atom } from "jotai";
 import { Library } from "lucide-react";
 import { lazy, Suspense, type ComponentType } from "react";
 import { URI } from "vscode-uri";
@@ -59,7 +60,11 @@ export class LibraryTab extends Tab {
   }
 }
 
-export function openLibraryTab() {
+/** 别处要文献库「按编号添加」一篇（比如灵感卡片上的 arXiv 链接）：文献库页读到后弹出添加框，填好这个编号 */
+export const libraryAddRequestAtom = atom<{ input: string } | null>(null);
+
+export function openLibraryTab(options?: { addById?: string }) {
+  if (options?.addById) store.set(libraryAddRequestAtom, { input: options.addById });
   const existing = store.get(tabsAtom).find((tab) => tab instanceof LibraryTab && !tab.closing);
   if (existing) TabWorkspace.focus(existing.id);
   else TabWorkspace.open(new LibraryTab());

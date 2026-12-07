@@ -22,6 +22,7 @@ import {
   Eraser,
   Highlighter,
   Languages,
+  Lightbulb,
   MessageSquarePlus,
   MousePointer2,
   Pencil,
@@ -561,12 +562,15 @@ export function PdfSelectionMenu({
   copy,
   onTranslate,
   onAskAi,
+  onCapture,
   onSend,
 }: {
   controller: AnnotationController;
   copy: () => void;
   onTranslate?: (anchor: SelectionAnchor) => void;
   onAskAi?: () => void;
+  /** 记到灵感库：弹出「记一笔」，带上这段原文和页码 */
+  onCapture?: () => void;
   /** 发到白板：在菜单里选了哪块白板以后，先高亮，再把这条高亮发过去 */
   onSend?: (annotation: PdfAnnotation, board: BoardChoice) => void;
 }) {
@@ -675,7 +679,7 @@ export function PdfSelectionMenu({
       >
         <MessageSquarePlus />
       </Button>
-      {(onTranslate || onAskAi || onSend) && <span className="bg-border mx-0.5 h-5 w-px" />}
+      {(onTranslate || onAskAi || onCapture || onSend) && <span className="bg-border mx-0.5 h-5 w-px" />}
       {onTranslate && (
         <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-xs" onClick={() => onTranslate(anchor())}>
           <Languages />
@@ -686,6 +690,12 @@ export function PdfSelectionMenu({
         <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-xs" onClick={onAskAi}>
           <Bot />
           {t("selection.askAi")}
+        </Button>
+      )}
+      {onCapture && (
+        <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-xs" onClick={onCapture}>
+          <Lightbulb />
+          {t("selection.capture")}
         </Button>
       )}
       {onSend && (

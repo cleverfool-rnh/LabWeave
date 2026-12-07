@@ -21,6 +21,7 @@ import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/Key
 import { Settings } from "@/core/service/Settings";
 import { findTabGroupByTabId, getTabGroups, separateFixedSideGroups, type FixedSideEdge } from "@/core/TabGroup";
 import { TabWorkspace } from "@/core/TabWorkspace";
+import { InspirationTab, openInspirationTab } from "@/core/research/InspirationTab";
 import { LibraryTab, openLibraryTab, warmLibrary } from "@/core/research/LibraryTab";
 import { activeTabAtom, tabGroupRootAtom, tabsAtom } from "@/state";
 import SettingsWindow from "@/sub/SettingsWindow";
@@ -34,6 +35,7 @@ import {
   FolderSearch,
   LayoutDashboard,
   Library,
+  Lightbulb,
   ListTodo,
   LoaderCircle,
   MessageSquareText,
@@ -385,6 +387,15 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
           onClick={openLibraryTab}
         >
           <Library />
+        </RailButton>
+        {/* 灵感库：还没想清楚、暂时不上白板的想法、疑问、待办，和文献库一样是中间的一页 */}
+        <RailButton
+          label={t("shell.rail.inspiration")}
+          keyBindId="researchOpenInspiration"
+          active={activeTab instanceof InspirationTab}
+          onClick={openInspirationTab}
+        >
+          <Lightbulb />
         </RailButton>
         {/* 阶段小结：点了以后画布变成题板来整理，再点一次退出。要有一块白板开着 */}
         <RailButton

@@ -3106,6 +3106,7 @@ research:
       menu: 选中文字的操作
       translate: 翻译
       askAi: 问 AI
+      capture: 记到灵感库
       copy: 复制
     toBoard:
       action: 发到白板
@@ -3289,6 +3290,7 @@ research:
       summary: 阶段总结
       summaryNeedsWorkspace: 阶段总结（打开白板后可用）
       tasks: 任务
+      inspiration: 灵感库
       settings: 设置
     setRootFailed: "研究文件夹 {{path}} 暂时用不了：{{message}}"
     restoreFailed: "没能重新打开白板 {{path}}：{{message}}"
@@ -3379,6 +3381,12 @@ research:
       researchToggleFileManager:
         title: 文件
         description: 打开或收起左侧的文件面板
+      researchOpenInspiration:
+        title: 灵感库
+        description: 打开灵感库页，或者切到它
+      researchQuickCapture:
+        title: 记一笔
+        description: 弹出一个小窗记灵感，记完留在原来的页面；在 PDF、笔记里会带上正在读的文件和页码
       researchToggleAlwaysOnTop:
         title: 窗口置顶
         description: 让窗口一直显示在其他窗口上面，再选一次取消
@@ -4077,6 +4085,150 @@ research:
     errors:
       noNode: 这个项目尚未总结，请先做一次阶段总结
       noBoard: 这个阶段保存快照时还没有这块白板（或者它当时用的是别的名字）
+  inspiration:
+    title: 灵感库
+    noProject: 先选一个项目，再用灵感库
+    kinds:
+      idea: 想法
+      question: 疑问
+      todo: 待办
+    status:
+      open: 待整理
+      placed: 已上白板
+      archived: 归档
+    sourceKinds:
+      ai: AI 对话
+      other: 其他
+    sourceGroups:
+      doc: 论文和笔记
+      board: 白板
+      web: 网页和论坛
+      video: 视频
+      ai: AI 对话
+      other: 其他
+    sites:
+      bilibili: B站视频
+      bilibiliShort: B站短链接
+      youtube: YouTube 视频
+      douyin: 抖音视频
+      ixigua: 西瓜视频
+      vimeo: Vimeo 视频
+      zhihu: 知乎
+      zhihu_question: 知乎问题
+      zhihu_answer: 知乎回答
+      zhihu_article: 知乎文章
+      xiaohongshu: 小红书
+      weibo: 微博
+      x: X
+      reddit: Reddit 帖子
+      v2ex: V2EX 帖子
+      hackerNews: Hacker News 帖子
+      stackOverflow: Stack Overflow 问答
+      github: GitHub
+      github_issue: GitHub Issue
+      github_discussion: GitHub 讨论
+      github_pull: GitHub PR
+      wechat: 公众号文章
+      arxiv: arXiv
+      doi: DOI
+      openreview: OpenReview
+      web: 网页
+    page: "第 {{n}} 页"
+    composer: 记一条灵感
+    composerPlaceholder: 记一笔…可以贴链接、贴截图，敲 # 加标签
+    add: 记下
+    enterToSave: 回车记下，Shift+回车换行
+    addImage: 加图片
+    addImageHint: 加图片（也可以直接粘贴截图，或者把图片拖进来）
+    addQuote: 加原文
+    otherSource: 写出处
+    otherSourceHint: 写出处：组会、讲座、和人聊天时听到的
+    otherSourcePlaceholder: 比如「组会 · 王老师提的」，也可以贴一个网址
+    noClipboardImage: 剪贴板里没有图片
+    videoTime: 时间点
+    videoTimePlaceholder: 从几分几秒
+    search: 搜索灵感
+    searchPlaceholder: 搜文字、标签、出处、网址
+    clearSearch: 清空搜索
+    filter: 筛选
+    filterKinds: 种类
+    filterSources: 出处
+    withImages: 有图片
+    clearFilter: 去掉这个条件
+    today: "今天 · {{date}}"
+    yesterday: "昨天 · {{date}}"
+    empty: 还没有记下什么。想到什么先丢进来：看视频、刷论坛时冒出的也行，贴个链接就好；想清楚了再拖到白板上
+    emptyFiltered: 没有符合条件的
+    untitled: （没写字）
+    dropHint: 松开放到白板
+    linkCount: "{{n}} 个链接"
+    placedOn: "已上白板 · {{board}}"
+    revealPlaced: 打开白板，找到这张卡
+    nodeGone: "「{{board}}」上已经找不到这张卡了"
+    boardGone: "找不到白板「{{board}}」了"
+    filterByTag: "只看「{{tag}}」"
+    filterBySource: 只看这个出处记下的
+    removeTag: "去掉标签「{{tag}}」"
+    removeSource: 不带出处
+    removeImage: 去掉这张图
+    removeLink: 去掉这个链接
+    playFrom: "从 {{time}} 开始播"
+    openSource: 打开
+    addToLibrary: 加到文献库
+    more: 更多操作
+    openDetail: 打开详情
+    toBoard: 发到白板
+    askAi: 问 AI
+    edit: 正文
+    textPlaceholder: 写点什么
+    changeKind: 改成…
+    archive: 归档（先不想了，但留着）
+    unarchive: 拿回待整理
+    unplace: 标回待整理
+    delete: 删除
+    deleteTitle: 删除这条灵感？
+    deleteHint: "「{{text}}」删掉以后找不回来。白板上已经生成的节点不受影响。"
+    markDone: 标成做完了
+    markUndone: 标成还没做
+    detail: 灵感详情
+    closeDetail: 关闭详情
+    tags: 标签
+    addTag: 加标签
+    addTagPlaceholder: 加标签，用 / 分层
+    images: "图片（{{n}}/{{max}}）"
+    pasteImageHint: 在这里粘贴截图也能加进来
+    imageViewer: 看大图
+    previousImage: 上一张
+    nextImage: 下一张
+    source: 出处
+    quote: 原文
+    quotePlaceholder: 原文：PDF 里选中的、论坛里复制的那段
+    links: 相关链接
+    addLink: 加链接
+    addLinkPlaceholder: 贴一个网址，回车
+    placedBoards: 上过的白板
+    createdAt: "{{time}} 记下"
+    updatedAt: "{{time}} 改过"
+    board:
+      source: 出处：
+      tags: 标签：
+      links: 相关链接：
+      untitled: 灵感
+    capture:
+      title: 记一笔
+      hint: Esc 关闭
+      saved: 记下了
+      open: 打开灵感库
+    loadFailed: "灵感库没读出来：{{message}}"
+    errors:
+      corrupt: 灵感库的文件（项目文件夹里的 .workbench/灵感库.json）内容不对，读不了。为了不把它盖掉，现在不能记新的；把这个文件改好或者挪走再试
+      newer: 灵感库的文件是更新版本的程序写的，这一版读不了。为了不把它盖掉，现在不能记新的；请把程序更新到最新版
+      missing: 这一条已经在别处删掉了
+      empty: 内容不能是空的：写一句话，或者加一张图、一个链接
+      noProject: 先选一个项目，再用灵感库
+      tooManyImages: 一条灵感最多放 9 张图
+      tooManyLinks: 一条灵感最多放 10 个链接
+      badLink: 只认 http 和 https 开头的网址
   nodeRecord:
     noProject: 请先选择项目文件夹，再记录任务和备注
     tasks:
