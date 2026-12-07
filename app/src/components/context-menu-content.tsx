@@ -10,6 +10,12 @@ import {
 import { Project } from "@/core/Project";
 import { ACTIVITY_MARKS, noteCardMarks } from "@/core/research/ActivityLog";
 import { BOARD_MENU } from "@/core/research/BoardContextMenu";
+import {
+  edgeLabelFontSize,
+  selectedLabeledEdges,
+  setSelectedEdgeLabelFontSize,
+  stepSelectedEdgeLabelFontSize,
+} from "@/core/research/EdgeLabelFontSize";
 import { refreshFileCard, resolveFileCardPath } from "@/core/research/FileCardFactory";
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
 import { moveSelectedOutOfSection, selectedEntitiesInSection } from "@/core/research/SectionMembership";
@@ -170,14 +176,29 @@ function ToolRow({ icon, label, children }: { icon: ReactNode; label: string; ch
 
 /**
  * 字号这一行（照 Word）：一个显示当前字号的框，能直接填数字，点箭头展开常用字号；旁边两个按钮一档一档调。
- * 选中的几个节点字号不一样时框里留空。
+ * 选中的几个对象字号不一样时框里留空。文本节点和连线标注共用这一行，各自传读写的办法；
+ * 只有文本节点的「大一档 / 小一档」有快捷键，所以只有它的按钮提示快捷键。
  */
-function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }) {
+function FontSizeRow({
+  project,
+  label,
+  readSizes,
+  onSet,
+  onStep,
+  shortcuts = false,
+}: {
+  project: Project;
+  label: string;
+  readSizes: () => number[];
+  onSet: (size: number) => void;
+  onStep: (direction: "increase" | "decrease") => void;
+  shortcuts?: boolean;
+}) {
   const { t } = useTranslation("contextMenu");
   const [, redraw] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [draft, setDraft] = useState<string>();
-  const sizes = new Set(nodes.map((node) => node.getFontSize()));
+  const sizes = new Set(readSizes());
   const shared = sizes.size === 1 ? [...sizes][0] : undefined;
   const apply = (change: () => void) => {
     project.controller.resetCountdownTimer();
@@ -189,15 +210,31 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
     const size = Number(draft);
     // 半截数字（想填 48 才敲了个 4）不当真
     if (draft !== undefined && Number.isFinite(size) && size >= 6 && size <= 512) {
-      apply(() => TextNodeSmartTools.setSelectedTextNodesFontSize(project, size));
+      apply(() => onSet(size));
     } else setDraft(undefined);
+  };
+  const stepButton = (direction: "increase" | "decrease") => {
+    const keyId = direction === "increase" ? "increaseFontSize" : "decreaseFontSize";
+    const button = (
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-7"
+        aria-label={t(keyId)}
+        title={shortcuts ? undefined : t(keyId)}
+        onClick={() => apply(() => onStep(direction))}
+      >
+        {direction === "increase" ? <AArrowUp /> : <AArrowDown />}
+      </Button>
+    );
+    return shortcuts ? <KeyTooltip keyId={keyId}>{button}</KeyTooltip> : button;
   };
   return (
     <>
-      <ToolRow icon={<ALargeSmall />} label={t("fontSize")}>
+      <ToolRow icon={<ALargeSmall />} label={label}>
         <div className="border-input focus-within:border-ring flex h-7 items-center rounded-md border">
           <input
-            aria-label={t("fontSize")}
+            aria-label={label}
             inputMode="numeric"
             className="w-9 bg-transparent pl-1.5 text-center text-sm tabular-nums outline-none"
             value={draft ?? shared ?? ""}
@@ -221,28 +258,8 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
             <ChevronDown className={cn("size-3.5 transition-transform", listOpen && "rotate-180")} />
           </button>
         </div>
-        <KeyTooltip keyId="increaseFontSize">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            aria-label={t("increaseFontSize")}
-            onClick={() => apply(() => TextNodeSmartTools.stepSelectedTextNodesFontSize(project, "increase"))}
-          >
-            <AArrowUp />
-          </Button>
-        </KeyTooltip>
-        <KeyTooltip keyId="decreaseFontSize">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            aria-label={t("decreaseFontSize")}
-            onClick={() => apply(() => TextNodeSmartTools.stepSelectedTextNodesFontSize(project, "decrease"))}
-          >
-            <AArrowDown />
-          </Button>
-        </KeyTooltip>
+        {stepButton("increase")}
+        {stepButton("decrease")}
       </ToolRow>
       {listOpen && (
         <div className="grid grid-cols-6 gap-0.5 px-2 pb-1" onKeyDown={(event) => event.stopPropagation()}>
@@ -255,7 +272,7 @@ function FontSizeRow({ project, nodes }: { project: Project; nodes: TextNode[] }
                 "hover:bg-accent cursor-pointer rounded px-1 py-1 text-xs tabular-nums",
                 size === shared && "bg-accent font-medium",
               )}
-              onClick={() => apply(() => TextNodeSmartTools.setSelectedTextNodesFontSize(project, size))}
+              onClick={() => apply(() => onSet(size))}
             >
               {size}
             </button>
@@ -492,6 +509,7 @@ export default function MyContextMenuContent() {
   const selected = p.stageManager.getSelectedEntities();
   const textNodes = selected.filter((entity): entity is TextNode => entity instanceof TextNode);
   const imageNodes = selected.filter((entity): entity is ImageNode => entity instanceof ImageNode);
+  const labeledEdges = selectedLabeledEdges(p);
   const manualSections = selected.filter(
     (entity): entity is Section => entity instanceof Section && entity.hasManualBounds,
   );
@@ -546,7 +564,15 @@ export default function MyContextMenuContent() {
         ],
         textNodes.length > 0
           ? [
-              <FontSizeRow key="fontSize" project={p} nodes={textNodes} />,
+              <FontSizeRow
+                key="fontSize"
+                project={p}
+                label={t("fontSize")}
+                readSizes={() => textNodes.map((node) => node.getFontSize())}
+                onSet={(size) => TextNodeSmartTools.setSelectedTextNodesFontSize(p, size)}
+                onStep={(direction) => TextNodeSmartTools.stepSelectedTextNodesFontSize(p, direction)}
+                shortcuts
+              />,
               <TextAlignRow key="textAlign" project={p} nodes={textNodes} />,
               toggle("bold", <Bold />, t("toggleBold"), allBold, () =>
                 TextNodeSmartTools.toggleSelectedTextNodesBold(p),
@@ -587,6 +613,16 @@ export default function MyContextMenuContent() {
         ],
         commands(BOARD_MENU.link),
         [
+          labeledEdges.length > 0 && (
+            <FontSizeRow
+              key="edgeLabelFontSize"
+              project={p}
+              label={t("edgeLabelFontSize")}
+              readSizes={() => labeledEdges.map(edgeLabelFontSize)}
+              onSet={(size) => setSelectedEdgeLabelFontSize(p, size)}
+              onStep={(direction) => stepSelectedEdgeLabelFontSize(p, direction)}
+            />
+          ),
           submenu("edgeLine", "lineStyle", <Minus />, commands(BOARD_MENU.edgeLine)),
           submenu("edgeArrow", "arrow", <MoveRight />, commands(BOARD_MENU.edgeArrow)),
           submenu("edgeSource", "sourceAnchor", <CircleDot />, commands(BOARD_MENU.edgeSource)),
