@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   openBoards: vi.fn(),
   resolveDropTarget: vi.fn(),
   markPlaced: vi.fn(),
-  clearPlaced: vi.fn(),
+  clearPlaced: vi.fn(async () => undefined),
   readImage: vi.fn(),
   nudge: vi.fn(),
   track: vi.fn(),
@@ -237,6 +237,30 @@ describe("sending an inspiration card to a board", () => {
       new Vector(350 + 300 + 24, 325 + 150 + 24),
     ]);
     expect(mocks.nudge).toHaveBeenCalledWith(board, added);
+  });
+
+  it("only makes link nodes for http(s) addresses, and lays huge images out at the image node's smallest scale", async () => {
+    const { board, added } = fakeBoard();
+    mocks.resolveBoard.mockResolvedValue(board);
+    mocks.readImage.mockResolvedValue({ bytes: new Uint8Array([1]), type: "image/png", width: 6000, height: 1000 });
+    const risky: Inspiration = {
+      ...item,
+      images: [{ path: "huge.png", width: 1, height: 1, alt: "" }],
+      source: { kind: "web", ref: "file:///System/Applications/Calculator.app", title: "arXiv 论文" },
+      links: [
+        { url: "javascript:alert(1)", title: "脚本" },
+        { url: "https://arxiv.org/abs/2104.09864", title: "RoPE" },
+      ],
+    };
+
+    await sendInspirationToBoard(root, risky, choice);
+
+    const links = added.filter((node) => node.kind === "url");
+    expect(links.map((node) => node.options.url)).toEqual(["https://arxiv.org/abs/2104.09864"]);
+    // 300 / 6000 = 0.05，图片节点最小 0.1，排版也按 0.1 算：600 × 100
+    const [image] = added.filter((node) => node.kind === "image");
+    expect(image.options.scale).toBe(0.1);
+    expect(image.options.collisionBox.shapes[0].size).toEqual(new Vector(600, 100));
   });
 
   it("does not put anything on the board when an image can't be read", async () => {

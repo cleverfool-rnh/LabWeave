@@ -291,11 +291,17 @@ export function InspirationComposer({
 
   const submit = async () => {
     if (busy) return;
-    const ready = pullUrlsFromText({
-      ...draft,
-      source:
-        otherSource?.trim() && !draft.source ? { kind: "other", ref: "", title: otherSource.trim() } : draft.source,
-    });
+    let ready: ReturnType<typeof pullUrlsFromText>;
+    try {
+      ready = pullUrlsFromText({
+        ...draft,
+        source:
+          otherSource?.trim() && !draft.source ? { kind: "other", ref: "", title: otherSource.trim() } : draft.source,
+      });
+    } catch (cause) {
+      showInspirationError(cause);
+      return;
+    }
     if (!ready.text.trim() && !ready.images.length && !ready.links.length && (!ready.source || ready.sourceIsContext))
       return;
     setBusy(true);

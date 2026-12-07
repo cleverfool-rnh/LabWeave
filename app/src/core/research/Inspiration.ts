@@ -188,7 +188,10 @@ function mutate<T>(
     .catch(() => undefined)
     .then(async () => {
       const { items, result } = change(parseInspirations(await files.read(path)));
-      await files.write(path, serializeInspirations(items));
+      const content = serializeInspirations(items);
+      // 按读的规矩先查一遍再写：有一条读不回来（标签太长、时间点太大），整份文件以后都会读不了
+      if (!fileSchema.safeParse(JSON.parse(content)).success) throw new Error("inspiration.invalid");
+      await files.write(path, content);
       notifyChanged(root);
       return result;
     });

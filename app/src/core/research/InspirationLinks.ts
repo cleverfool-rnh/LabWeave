@@ -59,6 +59,16 @@ export function parseWebUrl(text: string): URL | undefined {
 
 const onHost = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
+/** `%` 写坏了的网址（`%zz`、末尾单个 `%`）解码会抛 URIError，这时照原样显示 */
+function decodeOrRaw(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch (error) {
+    if (error instanceof URIError) return text;
+    throw error;
+  }
+}
+
 /** 秒数写成 1:23、1:02:03 */
 export function formatVideoTime(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
@@ -168,7 +178,7 @@ export function describeLink(text: string): LinkInfo | undefined {
       .replace(/v\d+$/, "");
   } else if ((host === "doi.org" || host === "dx.doi.org") && /^10\.\d{4,9}$/.test(path[0] ?? "")) {
     site = "doi";
-    detail = decodeURIComponent(path.join("/"));
+    detail = decodeOrRaw(path.join("/"));
   } else if (onHost(host, "openreview.net")) {
     site = "openreview";
     detail = "";

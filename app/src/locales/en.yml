@@ -3967,6 +3967,8 @@ research:
       tooManyImages: An entry can hold at most 9 images
       tooManyLinks: An entry can hold at most 10 links
       badLink: Only web addresses starting with http or https are accepted
+      badSource: "Can't open this source: it isn't a PDF or note file."
+      invalid: This change contains something that can't be saved (such as a tag that is too long or a timestamp that is too large), so it was not saved.
   nodeRecord:
     noProject: Choose a project folder before adding tasks and notes
     tasks:

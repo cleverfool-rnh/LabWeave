@@ -21,7 +21,7 @@ import {
   type Inspiration,
   type InspirationPlacement,
 } from "./Inspiration";
-import { describeSource, urlAtTime } from "./InspirationLinks";
+import { describeSource, parseWebUrl, urlAtTime } from "./InspirationLinks";
 import { readProjectImage } from "./NodeRecordMedia";
 import { nudgeEntitiesOutOfOverlap } from "./OverlapResolver";
 import { resolveDropTarget } from "./ResearchDrop";
@@ -64,12 +64,16 @@ export function inspirationBoardNotes(item: Inspiration): string {
 /** 卡片上带的网页、视频：出处在前，相关链接在后 */
 function webLinks(item: Inspiration): { title: string; url: string }[] {
   const links: { title: string; url: string }[] = [];
+  // 链接节点双击就交给系统打开，所以只收 http(s)；灵感库文件里写的别的地址（file: 等）不上白板
+  const add = (link: { title: string; url: string }) => {
+    if (parseWebUrl(link.url) && !links.some((other) => other.url === link.url)) links.push(link);
+  };
   const source = item.source;
   if (source && (source.kind === "web" || source.kind === "video") && source.ref) {
     const described = describeSource(source, text);
-    links.push({ title: source.title || described.name, url: urlAtTime(source.ref, source.time) });
+    add({ title: source.title || described.name, url: urlAtTime(source.ref, source.time) });
   }
-  for (const link of item.links) if (!links.some((other) => other.url === link.url)) links.push(link);
+  for (const link of item.links) add(link);
   return links;
 }
 
@@ -97,7 +101,8 @@ async function placeCard(root: string, item: Inspiration, project: Project, topL
     let left = textBox.location.x;
     let rowHeight = 0;
     for (const image of images.slice(start, start + 3)) {
-      const scale = Math.min(1, IMAGE_SIZE / Math.max(image.width, image.height));
+      // 图片节点读出图后会把缩放拉到至少 0.1，排版按同样的下限算，不然很大的图会压住旁边的
+      const scale = Math.max(0.1, Math.min(1, IMAGE_SIZE / Math.max(image.width, image.height)));
       const size = new Vector(image.width * scale, image.height * scale);
       const imageNode = new ImageNode(project, {
         attachmentId: project.addAttachment(new Blob([new Uint8Array(image.bytes)], { type: image.type })),
@@ -201,7 +206,14 @@ export async function revealPlacedInspiration(
   const found = project?.stageManager.getEntities().some((entity) => entity.uuid === placement.nodeId);
   if (!project || !found) {
     toast.warning(text(project ? "nodeGone" : "boardGone", { board: placement.board }), {
-      action: { label: text("unplace"), onClick: () => void clearInspirationPlaced(root, item.id) },
+      action: {
+        label: text("unplace"),
+        // InspirationCard 引用了这个文件，提示函数用到时再加载，免得互相引用
+        onClick: () =>
+          void clearInspirationPlaced(root, item.id).catch(async (error) =>
+            (await import("./InspirationCard")).showInspirationError(error),
+          ),
+      },
     });
     return;
   }

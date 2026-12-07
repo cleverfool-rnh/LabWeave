@@ -4182,6 +4182,8 @@ research:
       tooManyImages: 一條靈感最多放 9 張圖
       tooManyLinks: 一條靈感最多放 10 個鏈接
       badLink: 只認 http 和 https 開頭的網址
+      badSource: 無法打開此出處：它不是 PDF 或筆記文件。
+      invalid: 這次修改有無法保存的內容（例如標籤過長、時間點過大），未保存。
   nodeRecord:
     noProject: 請先選擇項目文件夾，再記錄任務和備註
     tasks:
