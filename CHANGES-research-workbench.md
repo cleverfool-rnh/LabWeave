@@ -1902,3 +1902,10 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 现在：右键选中的连线（有标注的），菜单里连线那一段最前面多一行「标注字号」，和文本节点的「字号」一样：框里显示当前字号、能直接填（6～512），点箭头展开常用字号，旁边两个按钮一档一档调，档位和文本节点相同。选了几条字号不同的线时框里留空。每次调整记一步撤销。
 - 代码：新文件 `app/src/core/research/EdgeLabelFontSize.ts`（选中的有标注的连线、显示的字号、设置、一档一档调）；`app/src/components/context-menu-content.tsx` 的 `FontSizeRow` 改成文本节点和连线标注共用，各自传读写的办法，只有文本节点的按钮提示快捷键（连线没有快捷键）。文案 `contextMenu.edgeLabelFontSize`。
 - 测试：`EdgeLabelFontSize.test.ts` 4 条；机器人加的 `Edge.test.ts` 两条（字号、点中放大后的标注）和 `StageManager.test.ts`、`stageMouseInteractionCore.test.ts` 的改动随合并带进来。
+
+### 154. 灵感库：记下第一条灵感后程序跳到出错页（2026-12-08）
+
+- 在 Windows 上打开灵感库，记一条灵感按回车，整个程序跳到「React 组件渲染出错」，报 `RangeError: Invalid language tag: zh_CN`。
+- 原因：卡片上的时间、按天分组的日期标题用界面语言代码（`zh_CN` 这种，和文案文件名一样）去格式化日期，浏览器只认 `zh-CN` 这种语言标签，直接抛错。列表空着时没有日期要显示，所以第一条记下来才出错。不只 Windows，界面是简体或繁体中文时各系统都会出错；英文、印尼文界面的代码 `en`、`id` 本来就是合法的语言标签，不受影响。
+- 现在：`InspirationCard.tsx` 新增 `dateLocale`，把界面语言换成语言标签（`zh_CN` → `zh-CN`，`zh_TW`、`zh_TWC` → `zh-TW`，`en`、`id` 不变，认不出的按系统语言）；卡片时间（`InspirationCard.tsx`）和日期标题（`InspirationPanel.tsx` 的 `dayLabel`）都用它。
+- 测试：`InspirationPanel.test.tsx` 里假的界面语言原来写成 `zh-CN`，所以没测出来，改成和程序里一样的 `zh_CN`；加 1 条，五种界面语言都能格式化日期。
