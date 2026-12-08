@@ -1,0 +1,10 @@
+<!--
+  Windows 安装程序各步骤右上角的小图（150 × 57），打包用的是同目录的 project-graph-install.bmp。
+  图标另外贴上去，在本目录生成（需要 librsvg、ImageMagick 和 Noto Sans SC 字体）：
+    rsvg-convert header.svg -o /tmp/labweave-nsis-header.png
+    magick /tmp/labweave-nsis-header.png \( ../icons/128x128@2x.png -resize 37x37 \) -geometry +14+10 -composite -background white -alpha remove -alpha off -type TrueColor BMP3:project-graph-install.bmp
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57">
+  <rect width="150" height="57" fill="#ffffff"/>
+  <text x="59" y="34" font-family="Noto Sans SC, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="700" fill="#3a2b24">LabWeave</text>
+</svg>

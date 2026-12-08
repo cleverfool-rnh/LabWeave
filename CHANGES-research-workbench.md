@@ -1921,3 +1921,9 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 语言：去掉接地气繁体（`zh_TWC.yml`）和印尼语（`id.yml`），设置里只剩简体、繁体、英文。以前选了这两种的，启动时自动改成繁体、英文，不弹「设置项格式错误」。Windows 安装程序的语言去掉印尼语。`AGENTS.md`、`CLAUDE.md`、两份工作流说明（`.agents/skills/`）里提到这两份文件的地方跟着改。
 - 留着没动的：原项目的扩展系统（`packages/extprg*`、`app/src/core/extension/` 等，还接在启动代码里）、`.vscode/`（用 VS Code 一类编辑器时有用）。
 - 测试：新文件 `app/src/core/service/SettingsLanguage.test.ts`（已存的 `id` 读出来是英文、`zh_TWC` 变繁体、没存时默认简体）；`Locales.test.ts` 去掉只针对那两份文件的判断。
+
+### 156. 安装程序里的图换成 LabWeave 的（2026-12-08）
+
+- 原来 Mac 安装窗口的背景写着「PROJECT GRAPH」「让想法，自由连接。」「Drag Project Graph into Applications」；Windows 安装程序左侧大图和右上角小图是原团队的 LiRenTech 标志。
+- 现在：Mac 背景排版不变，配色换成 LabWeave 图标的米色和橙红色，文字改成「LABWEAVE」「面向科研的白板工作台」「Drag LabWeave into Applications」（`app/src-tauri/dmg/background.svg`、`background.png`；只做预览用的 `preview-overlay.svg` 和 `README.md` 跟着改）。Windows 两张图改成 LabWeave 图标加名字（`app/src-tauri/nsis/left.bmp`、`project-graph-install.bmp`），新增它们的源文件 `left.svg`、`header.svg`，开头注释写了生成命令。
+- 这几张图在 git 历史里一并换掉了，0.1.0 到 0.3.2 重新打的安装包用的都是新图。
