@@ -1902,3 +1902,13 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 现在：右键选中的连线（有标注的），菜单里连线那一段最前面多一行「标注字号」，和文本节点的「字号」一样：框里显示当前字号、能直接填（6～512），点箭头展开常用字号，旁边两个按钮一档一档调，档位和文本节点相同。选了几条字号不同的线时框里留空。每次调整记一步撤销。
 - 代码：新文件 `app/src/core/research/EdgeLabelFontSize.ts`（选中的有标注的连线、显示的字号、设置、一档一档调）；`app/src/components/context-menu-content.tsx` 的 `FontSizeRow` 改成文本节点和连线标注共用，各自传读写的办法，只有文本节点的按钮提示快捷键（连线没有快捷键）。文案 `contextMenu.edgeLabelFontSize`。
 - 测试：`EdgeLabelFontSize.test.ts` 4 条；机器人加的 `Edge.test.ts` 两条（字号、点中放大后的标注）和 `StageManager.test.ts`、`stageMouseInteractionCore.test.ts` 的改动随合并带进来。
+
+### 154. 程序里原项目的名字、作者和链接换成 LabWeave 自己的（2026-12-07）
+
+- 原来「设置 → 关于」还是 Project Graph 的样子：副标题「基于图论的思维框架图绘制软件」，介绍写「Project Graph 为头脑风暴……提供自由画布」，下面列原项目的四位开发者和 graphif.dev、graphif/project-graph 两个链接。0.3.2 安装包里就是这样。
+- 现在：副标题「面向科研的白板工作台」；介绍改成 LabWeave 自己的（研究文件夹里的论文、图片、笔记放到白板上，连线分组、回看变化、阶段小结和汇报、请 AI 查漏补缺）；下面两栏是「项目仓库」（xw-Soleil/LabWeave、问题反馈）和「致谢」（一句「基于开源软件 Project Graph 修改而来，按 GPL-3.0 许可证发布，感谢原作者和所有贡献者」加原仓库链接）。栏目名从写死的中文改进文案文件，英文界面也跟着变。
+- 「显示完整菜单」打开后的菜单栏：「关于」下面去掉了原项目的图文教程（从 graphif 的服务器下载教程文件）、6 个 B 站教程视频、「2.0 使用提示」、原项目官网文档；「操作」里去掉「打开逻辑节点文档」（打开 graphif.dev）。对应的命令和中英文案一起删掉。
+- 右键菜单「更多文字」里的「标记为已完成」去掉：点了只弹一句「此功能已迁移到插件，详见 github.com/graphif/…」，我们没有插件系统。快捷键 `o k k`、`e r r`（打对勾、打叉，同样只弹这句话）一起删掉。
+- 其他文字里的 Project Graph：「显示完整菜单」的说明、快捷键页里「关于」两条的说明、项目被占用时的提示（改成「另一个 LabWeave 窗口」）、AI 面板没有会话时的标题（`LabWeave AI`）、AI 工具窗口的「N 个白板工具」、快捷键说明里拿原项目官网当例子的网址（改成 example.com）、页面标题（`index.html`、`proxy.html`）、命令行 `--help` 的横幅和网址、`tauri.conf.json` 里命令行的说明。
+- 删掉没人用的：`credits.tsx`（原项目的捐助账目页）、`account.tsx`（原项目的账号页），英文文案里原团队介绍（`about` 一整段）和插件系统欢迎语（`plugins` 一整段）。这几样界面上本来就打不开。
+- 没动的：音效设置页的「一键下载官方音效」和「前往官方静态资源 GitHub 仓库」仍然从原项目的 `assets.graphif.dev`、`github.com/graphif/assets` 取音效，那是能用的功能，我们自己没有音效文件；代码注释里提到原项目的地方；包名 `@graphif/...` 和程序文件名 `project-graph`（改了会影响更新和数据目录）。
