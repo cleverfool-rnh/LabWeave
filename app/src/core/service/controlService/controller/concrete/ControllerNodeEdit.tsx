@@ -12,6 +12,7 @@ import { open } from "@tauri-apps/plugin-shell";
 import { MouseLocation } from "../../MouseLocation";
 import { Renderer } from "@/core/render/canvas2d/renderer";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { cardText } from "@/core/research/FileCardContent";
 import { refreshFileCardMissing, resolveFileCardPath } from "@/core/research/FileCardFactory";
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
@@ -28,6 +29,8 @@ export class ControllerNodeEditClass extends ControllerClass {
   private lastMouseDownClientLocation: Vector | null = null;
   /** 按下时鼠标在哪张卡片的进度环上；在同一个环上松开才算点了它 */
   private pressedTaskRing: string | undefined;
+  /** 按下时鼠标在哪张灵感卡片上（没按着 Shift、Ctrl 这些键）；在原地松开才算点了它 */
+  private pressedInspirationCard: string | undefined;
 
   constructor(protected readonly project: Project) {
     super(project);
@@ -36,10 +39,13 @@ export class ControllerNodeEditClass extends ControllerClass {
   mousedown = (event: PointerEvent) => {
     if (event.button !== 0) return;
     this.lastMouseDownClientLocation = new Vector(event.clientX, event.clientY);
-    this.pressedTaskRing = findTaskRing(
-      this.project,
-      this.project.renderer.transformView2World(this.lastMouseDownClientLocation),
-    )?.id;
+    const pressWorldLocation = this.project.renderer.transformView2World(this.lastMouseDownClientLocation);
+    this.pressedTaskRing = findTaskRing(this.project, pressWorldLocation)?.id;
+    const pressed =
+      this.pressedTaskRing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+        ? null
+        : this.project.stageManager.findEntityByLocation(pressWorldLocation);
+    this.pressedInspirationCard = pressed instanceof InspirationCardNode ? pressed.uuid : undefined;
     if (MediaPlaybackManager.hasActive()) {
       const pressLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
       const activeEnt = this.project.stageManager
@@ -164,6 +170,22 @@ export class ControllerNodeEditClass extends ControllerClass {
         ) {
           MediaPlaybackManager.seekToRatio(entity, entity.getProgressRatio(pressLocation));
         }
+        return;
+      }
+    }
+    // 点一下灵感卡片（没拖动）：在旁边打开它的详情。拖着走、按着 Shift 多选都不算
+    const pressedCard = this.pressedInspirationCard;
+    this.pressedInspirationCard = undefined;
+    if (pressedCard && this.lastMouseDownClientLocation) {
+      const dragDistance = new Vector(event.clientX, event.clientY)
+        .subtract(this.lastMouseDownClientLocation)
+        .magnitude();
+      const card = this.project.stageManager.findEntityByLocation(pressLocation);
+      if (dragDistance <= 5 && card instanceof InspirationCardNode && card.uuid === pressedCard) {
+        void import("@/core/research/InspirationCardWindow").then(
+          ({ openInspirationCardWindow }) => openInspirationCardWindow(card),
+          (error) => window.dispatchEvent(new ErrorEvent("error", { error })),
+        );
         return;
       }
     }
