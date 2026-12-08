@@ -36,7 +36,7 @@
 
 ## 文案
 
-- 新文案写进 `app/src/locales/zh_CN.yml` 和 `en.yml`。`zh_TW.yml` 用 `pnpm --filter @graphif/project-graph sync-locales` 生成，不要手改。`zh_TWC.yml`、`id.yml` 目前不维护。
+- 新文案写进 `app/src/locales/zh_CN.yml` 和 `en.yml`。`zh_TW.yml` 用 `pnpm --filter @graphif/project-graph sync-locales` 生成，不要手改。接地气繁体（`zh_TWC`）和印尼语（`id`）2026-12-07 已去掉。
 - 给用户看的文字都放进文案文件。核心逻辑里只抛错误代码，由界面翻译成中英文。
 
 ## 提交

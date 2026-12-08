@@ -58,13 +58,11 @@ export const settingsIcons = {
 
 ### 3. 添加翻译文本
 
-在所有语言文件中添加翻译：
+在语言文件中添加翻译：
 
 - `app/src/locales/zh_CN.yml` - 简体中文
-- `app/src/locales/zh_TW.yml` - 繁体中文
 - `app/src/locales/en.yml` - 英文
-- `app/src/locales/zh_TWC.yml` - 接地气繁体中文
-- `app/src/locales/id.yml` - 印度尼西亚语
+- `app/src/locales/zh_TW.yml` - 繁体中文，由 `zh_CN.yml` 自动生成，不要手改
 
 **翻译结构：**
 

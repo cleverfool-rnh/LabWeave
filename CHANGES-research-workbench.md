@@ -1912,3 +1912,12 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 其他文字里的 Project Graph：「显示完整菜单」的说明、快捷键页里「关于」两条的说明、项目被占用时的提示（改成「另一个 LabWeave 窗口」）、AI 面板没有会话时的标题（`LabWeave AI`）、AI 工具窗口的「N 个白板工具」、快捷键说明里拿原项目官网当例子的网址（改成 example.com）、页面标题（`index.html`、`proxy.html`）、命令行 `--help` 的横幅和网址、`tauri.conf.json` 里命令行的说明。
 - 删掉没人用的：`credits.tsx`（原项目的捐助账目页）、`account.tsx`（原项目的账号页），英文文案里原团队介绍（`about` 一整段）和插件系统欢迎语（`plugins` 一整段）。这几样界面上本来就打不开。
 - 没动的：音效设置页的「一键下载官方音效」和「前往官方静态资源 GitHub 仓库」仍然从原项目的 `assets.graphif.dev`、`github.com/graphif/assets` 取音效，那是能用的功能，我们自己没有音效文件；代码注释里提到原项目的地方；包名 `@graphif/...` 和程序文件名 `project-graph`（改了会影响更新和数据目录）。
+
+### 155. 删掉原项目留下、程序用不到的文件，去掉两种没人维护的语言（2026-12-07）
+
+- 源码里没有任何地方引用的 41 个文件：原项目带来的编辑器零件（`components/ui/` 下的各种节点、工具栏按钮、日历、下拉框等 26 个）、`right-toolbar`、`toolbar-content`、`vditor-panel`，以及 `debugRender`、`RectangleElement`、`ControllerCamera/mac`、`useKeyBind`、`dataTransferEngine`、`use-mobile`、`use-debounce`、`use-mounted`、`utils/base64`、`utils/updater`、`utils/xml`、设置里的扩展页 `extensions.tsx`。删完又扫了两遍，确认没有只被它们用到的文件留下。`renderer.tsx` 里那行注释掉的 `debugRender()` 一起去掉。
+- `app/src/assets/` 里没人引用的 8 个图片和文件：`versions.json`、`tauri.svg`、`react.svg`、`qq.svg`、`github.svg`、`poster.png`、`readme-demo.png`、`logo-animated.svg`。
+- 原项目留下的配置、脚本、文档：`.trae/`、`.zed/`、`config.xlings`、`skills-lock.json`、`.cef-build/`（空的子模块指针）、误提交的 `.pnpm-store/v11/index.db`（`.gitignore` 加上 `.pnpm-store`，去掉原项目文档站的三行）、`benchmarks/`、`utils/`（原项目改代码用的 5 个脚本）、`docs/`、`app/README.md`（根目录 README 里指向它的半句一起去掉）。
+- 语言：去掉接地气繁体（`zh_TWC.yml`）和印尼语（`id.yml`），设置里只剩简体、繁体、英文。以前选了这两种的，启动时自动改成繁体、英文，不弹「设置项格式错误」。Windows 安装程序的语言去掉印尼语。`AGENTS.md`、`CLAUDE.md`、两份工作流说明（`.agents/skills/`）里提到这两份文件的地方跟着改。
+- 留着没动的：原项目的扩展系统（`packages/extprg*`、`app/src/core/extension/` 等，还接在启动代码里）、`.vscode/`（用 VS Code 一类编辑器时有用）。
+- 测试：新文件 `app/src/core/service/SettingsLanguage.test.ts`（已存的 `id` 读出来是英文、`zh_TWC` 变繁体、没存时默认简体）；`Locales.test.ts` 去掉只针对那两份文件的判断。

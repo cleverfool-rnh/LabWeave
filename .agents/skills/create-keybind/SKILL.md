@@ -143,13 +143,11 @@ export const shortcutKeysGroups: ShortcutKeysGroup[] = [
 
 ### 3. 添加翻译文本
 
-在所有语言文件中添加翻译：
+在语言文件中添加翻译：
 
 - `app/src/locales/zh_CN.yml` - 简体中文
-- `app/src/locales/zh_TW.yml` - 繁体中文
 - `app/src/locales/en.yml` - 英文
-- `app/src/locales/zh_TWC.yml` - 繁体中文（台湾）
-- `app/src/locales/id.yml` - 印度尼西亚语
+- `app/src/locales/zh_TW.yml` - 繁体中文，由 `zh_CN.yml` 自动生成，不要手改
 
 **翻译结构：**
 
@@ -178,10 +176,8 @@ keyBinds:
 **翻译文件位置：**
 
 - 简体中文：`app/src/locales/zh_CN.yml`
-- 繁体中文：`app/src/locales/zh_TW.yml`
-- 繁体中文（台湾）：`app/src/locales/zh_TWC.yml`
 - 英文：`app/src/locales/en.yml`
-- 印度尼西亚语：`app/src/locales/id.yml`
+- 繁体中文：`app/src/locales/zh_TW.yml`（自动生成）
 
 **注意：**
 
