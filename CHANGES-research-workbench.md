@@ -1927,3 +1927,8 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 原来 Mac 安装窗口的背景写着「PROJECT GRAPH」「让想法，自由连接。」「Drag Project Graph into Applications」；Windows 安装程序左侧大图和右上角小图是原团队的 LiRenTech 标志。
 - 现在：Mac 背景排版不变，配色换成 LabWeave 图标的米色和橙红色，文字改成「LABWEAVE」「面向科研的白板工作台」「Drag LabWeave into Applications」（`app/src-tauri/dmg/background.svg`、`background.png`；只做预览用的 `preview-overlay.svg` 和 `README.md` 跟着改）。Windows 两张图改成 LabWeave 图标加名字（`app/src-tauri/nsis/left.bmp`、`project-graph-install.bmp`），新增它们的源文件 `left.svg`、`header.svg`，开头注释写了生成命令。
 - 这几张图在 git 历史里一并换掉了，0.1.0 到 0.3.2 重新打的安装包用的都是新图。
+
+### 157. README 加上下载地址和飞书用户群二维码（2026-12-09）
+
+- 原来 README 只讲功能和从源码运行，没写安装包在哪，也没有交流的地方。
+- 现在：「能做什么」后面加两节。「下载」指向 Releases 页面，写明是内测版、支持哪几种系统、0.3.2 起会自动提示新版；「交流与反馈」放飞书用户群的二维码（`.github/assets/feishu-group-qr.png`，按原图缩到 686 像素宽）。程序代码没动。

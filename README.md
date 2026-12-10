@@ -8,6 +8,16 @@
 - **AI 助手**：读当前白板（卡片、连线、分组、文件里抽出的文字），帮你概括思路、找缺口。可以用自己填的 AI 接口，也可以用这台电脑上装好的 Codex、Claude Code（在 `acp-local-agent` 分支，测试中）。
 - **外部 AI**：Claude Code、Codex 等 AI 软件可以通过 MCP 读和改你的白板。
 
+## 下载
+
+安装包在 [Releases](https://github.com/xw-Soleil/LabWeave/releases) 页面，目前是内测版，支持苹果芯片的 Mac（M1 及以后）、64 位 Windows 和 Ubuntu 24.04。从 0.3.2 起，有新版本时程序会自动提示。
+
+## 交流与反馈
+
+使用中遇到问题或有建议，欢迎用飞书扫码加入用户群。
+
+<img src=".github/assets/feishu-group-qr.png" alt="LabWeave 飞书用户群二维码" width="300">
+
 ## 和 Project Graph 的关系
 
 LabWeave 基于 [Project Graph](https://github.com/graphif/project-graph)（提交 `5524363`）修改而来，原项目的作者和贡献者见原仓库。改了什么见 [CHANGES-research-workbench.md](CHANGES-research-workbench.md)。
