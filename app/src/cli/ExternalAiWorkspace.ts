@@ -44,7 +44,11 @@ export function readExternalAiPermissions(settings: Record<string, unknown>): Ex
 export function describeToolEffects(definition: BuiltInToolDefinition) {
   const deletes = definition.capabilities.includes("delete");
   return {
-    modifies: deletes || definition.persistence === "project" || definition.persistence === "project-and-references",
+    modifies:
+      deletes ||
+      definition.capabilities.includes("files") ||
+      definition.persistence === "project" ||
+      definition.persistence === "project-and-references",
     deletes,
     // 联网搜图、调用户配置的 AI 接口识图：会联网，可能花钱
     network: definition.capabilities.includes("network") || definition.capabilities.includes("model"),

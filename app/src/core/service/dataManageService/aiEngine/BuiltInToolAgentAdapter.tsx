@@ -29,7 +29,48 @@ export function getAgentBuiltInToolCatalog(): readonly BuiltInToolDefinition[] {
   return getListedBuiltInToolCatalog().filter(isReadOnlyBuiltInTool);
 }
 
-export function createBuiltInToolAgentTools(project: Project, references: AIObjectReferenceRegistry): ToolSet {
+type ModelImage = { id: string; mediaType: string; data: string };
+
+/**
+ * 工具返回给模型看的图片，按 toolCallId 放在内存里，不跟着聊天记录存盘（几张图就是几百 KB）。
+ * 每次请求都会把整段聊天重新转一遍，所以留着最近这些；程序重启以后，老的那几次只剩文字。
+ */
+const shownImages = new Map<string, ModelImage[]>();
+const KEPT_IMAGE_CALLS = 12;
+
+const IMAGES_UNSUPPORTED =
+  "这次用的模型接口（OpenAI 格式）收不了工具返回的图片，看不到图：只能根据图片配着的那条材料的文字判断要不要用它，不能编造图里的内容。";
+
+/** 把结果里的图片和文字分开：图片记下来给 toModelOutput，文字照常编码 */
+function splitImages(result: any, toolCallId: string | undefined, seesImages: boolean): string {
+  if (!result || typeof result !== "object" || !Array.isArray(result.modelImages))
+    return result ? encode(result) : "ok";
+  const { modelImages, ...rest } = result as { modelImages: ModelImage[] };
+  if (!seesImages || !toolCallId) return encode({ ...rest, imagesNote: IMAGES_UNSUPPORTED });
+  shownImages.set(toolCallId, modelImages);
+  for (const id of [...shownImages.keys()].slice(0, -KEPT_IMAGE_CALLS)) shownImages.delete(id);
+  return encode(rest);
+}
+
+function imagesOutput(toolCallId: string, output: unknown) {
+  const text = typeof output === "string" ? output : JSON.stringify(output);
+  const images = shownImages.get(toolCallId);
+  if (!images) return { type: "text" as const, value: text };
+  return {
+    type: "content" as const,
+    value: [
+      { type: "text" as const, text },
+      ...images.map((image) => ({ type: "image-data" as const, data: image.data, mediaType: image.mediaType })),
+    ],
+  };
+}
+
+/** seesImages：用的模型接口能不能在工具结果里收图片（Anthropic 格式能，OpenAI 格式会把图片当成一长串文字） */
+export function createBuiltInToolAgentTools(
+  project: Project,
+  references: AIObjectReferenceRegistry,
+  { seesImages = false }: { seesImages?: boolean } = {},
+): ToolSet {
   const host = createLiveProjectBuiltInToolRuntimeHost(project, references);
   return Object.fromEntries(
     getAgentBuiltInToolCatalog().map((definition) => [
@@ -37,11 +78,12 @@ export function createBuiltInToolAgentTools(project: Project, references: AIObje
       tool({
         description: definition.description,
         inputSchema: definition.inputSchema as any,
-        execute: async (data: any, executionOptions?: BuiltInToolExecutionContext) => {
+        execute: async (data: any, executionOptions?: BuiltInToolExecutionContext & { toolCallId?: string }) => {
           try {
             const result = await invokeBuiltInTool(definition.name, data, host, {
               abortSignal: executionOptions?.abortSignal,
             });
+            if (definition.returnsImages) return splitImages(result, executionOptions?.toolCallId, seesImages);
             return result ? encode(result) : "ok";
           } catch (error) {
             const classified = classifyBuiltInToolException(error);
@@ -54,9 +96,10 @@ export function createBuiltInToolAgentTools(project: Project, references: AIObje
             throw error;
           }
         },
-        ...(definition.toModelOutput
+        ...(definition.returnsImages
           ? {
-              toModelOutput: ({ output }: { output: any }) => definition.toModelOutput!(output),
+              toModelOutput: ({ toolCallId, output }: { toolCallId: string; output: unknown }) =>
+                imagesOutput(toolCallId, output),
             }
           : {}),
       }),
