@@ -43,7 +43,8 @@ const INSTRUCTIONS = `这是「科研工作台」（一个白板程序）的接�
 - 坐标是白板的世界坐标：x 向右、y 向下。get_all_nodes 会给出每张卡片的位置和尺寸，摆新卡片时避开已有的。
 - 要调整位置用 move_nodes，不要删掉重建：删掉重建会换引用，连线也要重连。
 - 资源里每个工作区的「文字版」是上次保存时写出的，最新内容以 dump_workspace 为准。
-- ${REPORT_GUIDE_HINT}做汇报的几个工具（read_activity_log、list_snapshots、compare_snapshots、read_annotations）读的是整个项目的记录，workspace 填项目里任意一块白板就行。`;
+- ${REPORT_GUIDE_HINT}做汇报的几个工具（read_activity_log、list_snapshots、compare_snapshots、read_annotations）读的是整个项目的记录，workspace 填项目里任意一块白板就行。
+- 做 PPT 用 prepare_slides、view_slide_images、export_slides：程序照组会模板生成，你只写稿子，不要自己拼 PPT 文件。workspace 填要汇报的那块白板，它要开在程序里。用户点了时间段时，用 list_snapshots 找到对应的定格填 from、to；只讲某几个分组或选中的，填 sections 或 selected。`;
 
 const WORKSPACE_PROPERTY = {
   type: "string",
@@ -88,6 +89,21 @@ export type ExternalAiMcpDependencies = {
 
 function textResult(value: unknown, isError = false): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(value ?? null) }], ...(isError ? { isError: true } : {}) };
+}
+
+/** 结果里带 modelImages 的（view_slide_images）：图片作为图片交给 agent，其余照常是文字 */
+function toolResult(value: unknown, isError: boolean): CallToolResult {
+  const images = (value as { modelImages?: unknown } | null)?.modelImages;
+  if (!Array.isArray(images)) return textResult(value, isError);
+  const rest = { ...(value as Record<string, unknown>) };
+  delete rest.modelImages;
+  const result = textResult(rest, isError);
+  for (const image of images as { mediaType?: unknown; data?: unknown }[]) {
+    if (typeof image?.data === "string" && typeof image.mediaType === "string") {
+      result.content.push({ type: "image", data: image.data, mimeType: image.mediaType });
+    }
+  }
+  return result;
 }
 
 function errorResult(code: string, message: string): CallToolResult {
@@ -199,7 +215,7 @@ export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Serv
     if ("forwarded" in result) return errorResult("TOOL_EXECUTION_FAILED", "工具结果没有返回");
     if (!result.ok) return errorResult(result.error.code, result.error.message);
     const value = result.value as { success?: unknown } | null | undefined;
-    return textResult(value, !!value && typeof value === "object" && value.success === false);
+    return toolResult(value, !!value && typeof value === "object" && value.success === false);
   });
 
   server.setRequestHandler(ListResourcesRequestSchema, async () => {

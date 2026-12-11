@@ -242,7 +242,9 @@ export class AIEngine {
         workingMessages = compactionPlan.retainedMessages;
       }
 
-      const tools = createBuiltInToolAgentTools(project, references);
+      const tools = createBuiltInToolAgentTools(project, references, {
+        seesImages: Settings.aiApiFormat === "anthropic",
+      });
       const memoryContext = sessionMemory
         ? `以下是当前会话的压缩记忆，仅用于保持对话连续性。当前用户消息和工具读取到的项目状态优先。\n${sessionMemory.summary}`
         : undefined;
