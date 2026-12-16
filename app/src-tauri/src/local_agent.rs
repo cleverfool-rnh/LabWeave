@@ -1,6 +1,8 @@
 // 部分改写自 Agentero(MIT,Copyright (c) 2026 poco-ai):crates/agentero-core/src/process/discover.rs
 // 部分改写自 Agentero(MIT,Copyright (c) 2026 poco-ai):src-tauri/src/features/agent/commands/doctor.rs
 
+#[cfg(windows)]
+use crate::cmd::research::strip_windows_verbatim_prefix;
 use crate::cmd::research::ResearchRoot;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -25,6 +27,7 @@ const LOGIN_SHELL_ARGS: &[&str] = &[
     "-ilc",
     "printf '__RWB_PATH_BEGIN__%s__RWB_PATH_END__' \"$PATH\"",
 ];
+#[cfg(not(windows))]
 const COMMON_BIN_DIRECTORIES: &[&str] = &[
     "~/.local/bin",
     "/opt/homebrew/bin",
@@ -33,6 +36,31 @@ const COMMON_BIN_DIRECTORIES: &[&str] = &[
     "~/.volta/bin",
     "~/.bun/bin",
 ];
+// Windows 上 npm 把程序直接放在 --prefix 目录里、不建 bin：旧版安装命令在 PowerShell 里装进的是 ~\.local。
+// ~\.local\bin 是 Claude Code 安装程序放 claude.exe 的地方。
+#[cfg(windows)]
+const COMMON_BIN_DIRECTORIES: &[&str] = &["~/.local", "~/.local/bin", "~/.bun/bin"];
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+// macOS、Linux 上全局目录常要管理员权限，装到自己的 ~/.local；Windows 上 npm 默认的 %APPDATA%\npm 本来就归自己，
+// 而且 cmd 不认 $HOME。
+#[cfg(not(windows))]
+macro_rules! npm_install {
+    ($package:literal) => {
+        concat!(
+            "npm i -g ",
+            $package,
+            " --omit=optional --prefix \"$HOME/.local\""
+        )
+    };
+}
+#[cfg(windows)]
+macro_rules! npm_install {
+    ($package:literal) => {
+        concat!("npm i -g ", $package, " --omit=optional")
+    };
+}
 
 #[derive(Clone, Copy, Debug)]
 struct LocalAgentDefinition {
@@ -58,9 +86,7 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_command: "codex",
         host_env: Some("CODEX_PATH"),
         login_command: Some("codex login"),
-        install_command: Some(
-            "npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional --prefix \"$HOME/.local\"",
-        ),
+        install_command: Some(npm_install!("@agentclientprotocol/codex-acp@2.5.0")),
         homepage: "https://github.com/openai/codex",
         tested: true,
     },
@@ -72,9 +98,9 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_command: "claude",
         host_env: Some("CLAUDE_CODE_EXECUTABLE"),
         login_command: Some("claude auth login"),
-        install_command: Some(
-            "npm i -g @agentclientprotocol/claude-agent-acp@0.100.0 --omit=optional --prefix \"$HOME/.local\"",
-        ),
+        install_command: Some(npm_install!(
+            "@agentclientprotocol/claude-agent-acp@0.100.0"
+        )),
         homepage: "https://code.claude.com/docs/",
         tested: true,
     },
@@ -448,10 +474,15 @@ fn common_bin_directories(home: &Path) -> Vec<PathBuf> {
     let mut paths: Vec<_> = COMMON_BIN_DIRECTORIES
         .iter()
         .map(|directory| match directory.strip_prefix("~/") {
-            Some(relative) => home.join(relative),
+            Some(relative) => relative
+                .split('/')
+                .fold(home.to_path_buf(), |path, part| path.join(part)),
             None => PathBuf::from(directory),
         })
         .collect();
+    // npm i -g 在 Windows 上默认装进这里；装 Node 时加进 PATH，但在那之前打开的程序拿不到
+    #[cfg(windows)]
+    paths.extend(dirs::data_dir().map(|directory| directory.join("npm")));
     if let Ok(versions) = std::fs::read_dir(home.join(".nvm/versions/node")) {
         let mut bins: Vec<_> = versions
             .filter_map(Result::ok)
@@ -514,14 +545,27 @@ fn find_executable(command: &str, search_path: &OsStr) -> Option<PathBuf> {
 
 fn validate_path_override(path: &Path, command: &str) -> Result<PathBuf, String> {
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
-    let name = name
-        .strip_suffix(".exe")
-        .or_else(|| name.strip_suffix(".cmd"))
-        .unwrap_or(name);
-    if name != command || !is_executable(path) {
+    if !executable_name_matches(name, command) || !is_executable(path) {
         return Err(format!("指定位置必须是名为 {command} 的可执行文件"));
     }
     std::path::absolute(path).map_err(|e| format!("无法解析程序路径: {e}"))
+}
+
+#[cfg(not(windows))]
+fn executable_name_matches(name: &str, command: &str) -> bool {
+    name.strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".cmd"))
+        .unwrap_or(name)
+        == command
+}
+
+// npm 在 .cmd 旁边还放一个给 Git Bash 用的无扩展名脚本，Windows 启动不了它，资源管理器又默认不显示扩展名，容易选错
+#[cfg(windows)]
+fn executable_name_matches(name: &str, command: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [".exe", ".cmd"]
+        .iter()
+        .any(|extension| name.strip_suffix(extension) == Some(command))
 }
 
 fn validate_json_line(line: &str) -> Result<(), String> {
@@ -556,6 +600,15 @@ fn spawn_process(
     {
         use std::os::unix::process::CommandExt;
         builder.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // npm 装的入口是 .cmd，要经过 cmd.exe：它不认 canonicalize 给的 \\?\ 当前目录，会退回 C:\Windows；
+        // 没有 CREATE_NO_WINDOW 时还会弹出一个黑窗口，关掉它程序就跟着退出。
+        builder
+            .current_dir(strip_windows_verbatim_prefix(cwd))
+            .creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = builder
         .spawn()
@@ -802,8 +855,14 @@ fn kill_process_group(process_group: u32) -> Result<(), String> {
     }
     #[cfg(not(unix))]
     {
-        let output = Command::new("taskkill")
-            .args(["/PID", &process_group.to_string(), "/T", "/F"])
+        let mut command = Command::new("taskkill");
+        command.args(["/PID", &process_group.to_string(), "/T", "/F"]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let output = command
             .output()
             .map_err(|e| format!("无法结束本机 AI: {e}"))?;
         if output.status.success() {
@@ -828,7 +887,24 @@ fn terminal_command(
     let path = find_executable(executable, search_path)
         .ok_or_else(|| format!("找不到程序: {executable}"))?;
     let path = path.to_str().ok_or("程序路径不是有效的 UTF-8")?;
-    Ok(format!("'{}' {arguments}", path.replace('\'', "'\\''")))
+    #[cfg(windows)]
+    {
+        // cmd 在双引号里也会展开 %变量%；Windows 文件名里本来就不能有双引号
+        if path.contains(['%', '"']) {
+            return Err("程序路径里有 %，请复制命令到终端运行".into());
+        }
+        Ok(format!("\"{path}\" {arguments}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(format!("'{}' {arguments}", path.replace('\'', "'\\''")))
+    }
+}
+
+/// /s 让 cmd 只去掉整条命令最外面那对引号；/v:off 防止注册表里打开了延迟展开时 ! 被当成变量
+#[cfg(windows)]
+fn cmd_terminal_arguments(command: &str) -> String {
+    format!("/s /v:off /k \"{command}\"")
 }
 
 fn open_terminal(command: &str) -> Result<(), String> {
@@ -862,7 +938,19 @@ fn open_terminal(command: &str) -> Result<(), String> {
             ))
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        // 安装版没有控制台，标准句柄为空，Rust 不会把它们交给子进程，新窗口用自己的输入输出
+        Command::new("cmd.exe")
+            .raw_arg(cmd_terminal_arguments(command))
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("无法打开终端: {e}"))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = command;
         Err("请复制命令到终端运行".into())
@@ -952,7 +1040,7 @@ pub async fn local_agent_open_terminal(
     let manager = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let agent = agent_definition(&agent_id)?;
-        if !cfg!(target_os = "macos") {
+        if !cfg!(any(target_os = "macos", windows)) {
             return Err("请复制命令到终端运行".into());
         }
         open_terminal(&terminal_command(
@@ -1089,16 +1177,67 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
+    const CODEX_INSTALL: &str =
+        "npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional --prefix \"$HOME/.local\"";
+    #[cfg(windows)]
+    const CODEX_INSTALL: &str = "npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional";
+    #[cfg(not(windows))]
+    const CLAUDE_INSTALL: &str = "npm i -g @agentclientprotocol/claude-agent-acp@0.100.0 --omit=optional --prefix \"$HOME/.local\"";
+    #[cfg(windows)]
+    const CLAUDE_INSTALL: &str =
+        "npm i -g @agentclientprotocol/claude-agent-acp@0.100.0 --omit=optional";
+
     #[test]
     fn catalog_matches_fixed_commands_and_tested_flags() {
         let expected: [(&str, &str, &[&str], &str, Option<&str>, Option<&str>, bool); 7] = [
-            ("codex", "codex-acp", &[], "codex", Some("codex login"), Some("npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional --prefix \"$HOME/.local\""), true),
-            ("claude", "claude-agent-acp", &[], "claude", Some("claude auth login"), Some("npm i -g @agentclientprotocol/claude-agent-acp@0.100.0 --omit=optional --prefix \"$HOME/.local\""), true),
+            (
+                "codex",
+                "codex-acp",
+                &[],
+                "codex",
+                Some("codex login"),
+                Some(CODEX_INSTALL),
+                true,
+            ),
+            (
+                "claude",
+                "claude-agent-acp",
+                &[],
+                "claude",
+                Some("claude auth login"),
+                Some(CLAUDE_INSTALL),
+                true,
+            ),
             ("gemini", "gemini", &["--acp"], "gemini", None, None, false),
             ("kimi", "kimi", &["acp"], "kimi", None, None, false),
-            ("cursor", "cursor-agent", &["acp"], "cursor-agent", Some("cursor-agent login"), None, false),
-            ("opencode", "opencode", &["acp"], "opencode", None, None, false),
-            ("qodercn", "qodercn", &["--acp"], "qodercn", Some("qodercn login"), None, false),
+            (
+                "cursor",
+                "cursor-agent",
+                &["acp"],
+                "cursor-agent",
+                Some("cursor-agent login"),
+                None,
+                false,
+            ),
+            (
+                "opencode",
+                "opencode",
+                &["acp"],
+                "opencode",
+                None,
+                None,
+                false,
+            ),
+            (
+                "qodercn",
+                "qodercn",
+                &["--acp"],
+                "qodercn",
+                Some("qodercn login"),
+                None,
+                false,
+            ),
         ];
         assert_eq!(LOCAL_AGENT_CATALOG.len(), expected.len());
         let mut ids = HashSet::new();
@@ -1139,7 +1278,7 @@ mod tests {
             serde_json::json!({
                 "id": "codex", "name": "Codex", "resolvedPath": null, "hostFound": false,
                 "loginCommand": "codex login",
-                "installCommand": "npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional --prefix \"$HOME/.local\"",
+                "installCommand": CODEX_INSTALL,
                 "homepage": "https://github.com/openai/codex", "tested": true
             })
         );
@@ -1204,19 +1343,48 @@ mod tests {
             fs::create_dir_all(dir.0.join(format!(".nvm/versions/node/{version}/bin"))).unwrap();
         }
         fs::write(dir.0.join(".nvm/versions/node/not-a-version"), "").unwrap();
-        let paths = common_bin_directories(&dir.0);
+        #[cfg(not(windows))]
+        let mut expected = vec![
+            dir.0.join(".local/bin"),
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            dir.0.join(".npm-global/bin"),
+            dir.0.join(".volta/bin"),
+            dir.0.join(".bun/bin"),
+        ];
+        #[cfg(windows)]
+        let mut expected = vec![
+            dir.0.join(".local"),
+            dir.0.join(".local").join("bin"),
+            dir.0.join(".bun").join("bin"),
+            dirs::data_dir().unwrap().join("npm"),
+        ];
+        expected.extend([
+            dir.0.join(".nvm/versions/node/v20.0.0/bin"),
+            dir.0.join(".nvm/versions/node/v22.0.0/bin"),
+        ]);
+        assert_eq!(common_bin_directories(&dir.0), expected);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn discovery_finds_adapters_installed_by_the_old_powershell_command() {
+        let dir = TestDirectory::new();
+        let home = PathBuf::from(strip_windows_verbatim_prefix(&dir.0));
+        let adapter = dir.executable(".local/codex-acp.cmd", "");
+        dir.executable(".local/codex-acp", "");
+        dir.executable(".local/codex-acp.ps1", "");
+        let search_path = merge_search_paths(
+            OsStr::new(""),
+            OsStr::new(""),
+            &common_bin_directories(&home),
+        )
+        .unwrap();
+        let found = find_executable("codex-acp", &search_path).unwrap();
+        assert_eq!(found, home.join(".local").join("codex-acp.cmd"));
         assert_eq!(
-            paths,
-            vec![
-                dir.0.join(".local/bin"),
-                PathBuf::from("/opt/homebrew/bin"),
-                PathBuf::from("/usr/local/bin"),
-                dir.0.join(".npm-global/bin"),
-                dir.0.join(".volta/bin"),
-                dir.0.join(".bun/bin"),
-                dir.0.join(".nvm/versions/node/v20.0.0/bin"),
-                dir.0.join(".nvm/versions/node/v22.0.0/bin")
-            ]
+            found.to_str().unwrap(),
+            strip_windows_verbatim_prefix(&adapter)
         );
     }
 
@@ -1341,7 +1509,11 @@ mod tests {
     #[test]
     fn path_override_accepts_matching_executables() {
         let dir = TestDirectory::new();
-        for name in ["codex-acp", "codex-acp.exe", "codex-acp.cmd"] {
+        #[cfg(not(windows))]
+        let names = ["codex-acp", "codex-acp.exe", "codex-acp.cmd"];
+        #[cfg(windows)]
+        let names = ["codex-acp.exe", "codex-acp.cmd", "Codex-ACP.CMD"];
+        for name in names {
             let file = dir.executable(name, "");
             assert_eq!(validate_path_override(&file, "codex-acp").unwrap(), file);
         }
@@ -1373,6 +1545,11 @@ mod tests {
             fs::write(&file, "").unwrap();
             paths.push(file);
         }
+        #[cfg(windows)]
+        paths.extend([
+            dir.executable("codex-acp", ""),
+            dir.executable("codex-acp.ps1", ""),
+        ]);
         for path in paths {
             assert!(
                 validate_path_override(&path, "codex-acp").is_err(),
@@ -1833,8 +2010,95 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn terminal_is_unsupported_outside_macos() {
+    #[cfg(windows)]
+    fn terminal_command_survives_cmd_parsing() {
+        use std::os::windows::process::CommandExt;
+        let dir = TestDirectory::new();
+        let folder = PathBuf::from(strip_windows_verbatim_prefix(&dir.0))
+            .join("spaces (x86) & ^caret !bang 'quote'");
+        fs::create_dir_all(&folder).unwrap();
+        for executable in ["codex", "claude", "npm", "cursor-agent", "qodercn"] {
+            fs::write(folder.join(format!("{executable}.cmd")), "@echo %*\r\n").unwrap();
+        }
+        for agent in LOCAL_AGENT_CATALOG {
+            for (action, fixed) in [
+                (LocalAgentTerminalAction::Login, agent.login_command),
+                (LocalAgentTerminalAction::Install, agent.install_command),
+            ] {
+                let Some(fixed) = fixed else {
+                    assert!(terminal_command(agent, action, folder.as_os_str()).is_err());
+                    continue;
+                };
+                let command = terminal_command(agent, action, folder.as_os_str()).unwrap();
+                let (name, args) = fixed.split_once(' ').unwrap();
+                assert_eq!(
+                    command,
+                    format!(
+                        "\"{}\" {args}",
+                        folder.join(format!("{name}.cmd")).display()
+                    )
+                );
+                // /c 和 /k 解析命令的方式一样，换成 /c 才不会停在提示符上
+                let arguments = cmd_terminal_arguments(&command).replacen(" /k ", " /c ", 1);
+                let output = Command::new("cmd.exe")
+                    .raw_arg(format!("/d {arguments}"))
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{output:?}");
+                assert!(output.stderr.is_empty(), "{output:?}");
+                let stdout = String::from_utf8(output.stdout).unwrap();
+                assert_eq!(stdout.trim_end(), args);
+            }
+        }
+        let percent = PathBuf::from(strip_windows_verbatim_prefix(&dir.0)).join("100%PATH%");
+        fs::create_dir_all(&percent).unwrap();
+        fs::write(percent.join("npm.cmd"), "").unwrap();
+        assert!(terminal_command(
+            &LOCAL_AGENT_CATALOG[0],
+            LocalAgentTerminalAction::Install,
+            percent.as_os_str()
+        )
+        .is_err());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn cmd_entry_runs_in_the_research_folder_without_unc_warnings() {
+        let dir = TestDirectory::new();
+        assert!(dir.0.to_str().unwrap().starts_with(r"\\?\"));
+        let script = PathBuf::from(strip_windows_verbatim_prefix(
+            &dir.executable("codex-acp.cmd", "@echo %CD%\r\n"),
+        ));
+        let (sender, events) = mpsc::channel();
+        let environment = process_environment(
+            std::env::vars_os(),
+            &account_home_dir().unwrap(),
+            &std::env::var_os("PATH").unwrap_or_default(),
+            None,
+        );
+        spawn_process(&script, &[], &dir.0, &environment, move |event| {
+            sender.send(event).map_err(|e| e.to_string())
+        })
+        .unwrap();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        loop {
+            match events.recv_timeout(Duration::from_secs(10)).unwrap() {
+                LocalAgentEvent::Stdout { line } => stdout.push(line),
+                LocalAgentEvent::Stderr { line } => stderr.push(line),
+                LocalAgentEvent::Exited { code } => {
+                    assert_eq!(code, Some(0));
+                    break;
+                }
+            }
+        }
+        assert!(stderr.is_empty(), "{stderr:?}");
+        assert_eq!(stdout, [strip_windows_verbatim_prefix(&dir.0)]);
+    }
+
+    #[test]
+    #[cfg(not(any(target_os = "macos", windows)))]
+    fn terminal_is_unsupported_outside_macos_and_windows() {
         assert_eq!(
             open_terminal("never execute this").unwrap_err(),
             "请复制命令到终端运行"
