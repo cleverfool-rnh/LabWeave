@@ -4066,7 +4066,7 @@ research:
       move_nodes: 移动卡片
       read_pdf_text: 读取 PDF 原文
       search_pdf: 在 PDF 中搜索
-      read_report_guide: 读取汇报写法说明
+      read_skill: 读取内置规范
       read_activity_log: 读取研究记录
       list_snapshots: 查看快照
       compare_snapshots: 比较快照
