@@ -2150,3 +2150,22 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
   - 返回里的 `area` 写明这一片取到了几张、各叫什么，让 AI 给用户看一眼有没有少哪一支。
 - 文案：`research.ai.tools.read_report_guide` 换成 `read_skill`。
 - 测试：新增 `Skills.test.ts`（格式、提到的工具和参数都真有、系统说明里只列清单）；`SlideTools.test.ts` 加按卡片取整支（绕圈、分组、反向、名字对不上）；`StageReport.test.ts` 加点名的那一片不当背景；`ResearchReport.test.ts`、`ResearchReportExport.test.ts` 加四种新图示的核对、截短和画法，并照新模板改了原有的断言。
+
+### 174. AI 对话不再跟着白板走：切标签页不打断正在跑的任务，读写的是眼下看的那块（2026-12-16）
+
+- 用户反馈：AI 正在干活时切到别的白板或文档，前面的任务就停了；每切一次标签页，AI 面板也换成另一段对话。
+- 原因：对话是按白板存、按白板建的。面板拿「当前白板」当 React key，一换白板整块面板卸掉重建，正在进行的请求被丢掉，本机 AI 程序也被关掉。
+- 现在的做法（`AIWindow.tsx`）：
+  - 对话归研究文件夹，整个文件夹一份列表，不随标签页换。背后还是那块不显示的空白板承载对话（`FolderChatProject.ts`，原来只在没开白板时用）。
+  - 「AI 读写哪块白板」和「对话归谁」分开：每发一条消息，取那一刻用户正在看的白板（当前标签页是白板就是它；在看文档时是刚才那块）。输入框上面的小标签一直显示现在是哪一块。
+  - 已经在跑的一轮不换白板：这一轮开始时是哪块就一直是哪块，包括等用户批准工具之后接着做的那几步。那块白板中途被关掉，这一轮就停下。
+  - 一块白板都没开时照原来「研究文件夹的对话」来：不给白板工具，只看文件清单和正在读的文档。
+- 内置 AI（`AIEngine.tsx` 的 `createChatFetch`）：多收一个取白板的函数（`AIBoardSource`），每次请求现取；白板文字版、工具、对象引用都用取到的那块，并在系统说明里写明现在是哪块、前面对话里别的白板的 n1/e1 在这块上不能用。不传这个函数时和以前一样。
+- 本机 AI 程序（`LocalAgentTransport.ts`、`LocalAgentMcpHost.ts`）：
+  - 白板工具的地址原来绑死一块白板，改成对着「这一轮用的那块」，调用时现取；没开白板或开的是没保存的草稿，那一次调用照实报错。
+  - 每条消息都带上现在看的白板叫什么；和上一条不是同一块时，说清「用户换了一块白板，前面讲的内容和引用不是这一块的」。
+- 回答上记一笔是在哪块白板上得到的（消息的 `metadata.board`）：切到别的白板再看这条回答，里面的 n1、e1 照普通文字显示，不会点了跳到另一块白板上编号相同的卡片。
+- 旧对话：以前按白板存的对话，在那块白板第一次被看到时并进研究文件夹的列表（`AIChatSessionStore.adoptSessions`，空对话不搬），不会找不到。并过去以后旧版本的程序在那块白板名下看不到它们了。
+- 换白板时先取回那块的对象引用再让发消息；取回之前不保存引用表，免得拿空表把原来的盖掉。
+- 文案：`ai.chat.ownerBoard`、`ownerFolder` 合成 `owner`，`historyHintFolder` 并进 `historyHint`，`ai.composer.board` 改成说明「切到别的白板下一条消息就换」；`zh_TW.yml` 用 sync-locales 生成。
+- 测试：新增 `AIWindowBoards.test.tsx`（切白板、切文档、关白板时面板不重建、程序不关，取到的白板对）；`AIReadingContext.test.ts` 加每条消息现取白板、一轮里不换；`LocalAgentTransport.test.ts` 加换白板时发给程序的说明；`AIChatSessionStore.key.test.ts` 加并旧对话；`LocalAgentMcpHost.test.ts` 改成按对话开地址。

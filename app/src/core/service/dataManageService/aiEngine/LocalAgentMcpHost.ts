@@ -40,7 +40,8 @@ type JsonRpcMessage = { id?: JsonRpcId | null; method?: string; params?: Record<
 type IncomingMessage = { requestId: string | null; binding: string; message: JsonRpcMessage };
 type Endpoint = { urlPrefix: string; token: string };
 
-const bindings = new Map<string, Project>();
+// 一个地址对着「这段对话现在用的那块白板」，不是固定的一块：对话不跟着白板走
+const bindings = new Map<string, () => Project | undefined>();
 const running = new Map<string, AbortController>();
 let listening: Promise<void> | undefined;
 let endpoint: Promise<Endpoint> | undefined;
@@ -67,7 +68,7 @@ export async function callWhiteboardTool(
       "TOOL_DISABLED",
       `用户在 LabWeave 的设置里关掉了这一类工具（设置 → AI → 外部 AI），${name} 现在不能用。`,
     );
-  if (!project) return mcpErrorResult("WHITEBOARD_CLOSED", "白板已关闭");
+  if (!project) return mcpErrorResult("WHITEBOARD_CLOSED", "现在没有打开的白板，白板工具用不了");
   const invalid = describeInvalidToolInput(definition, input);
   if (invalid) return mcpErrorResult("TOOL_INPUT_INVALID", invalid);
   const path = project.canonicalProjectPath;
@@ -119,7 +120,7 @@ async function receive({ requestId, binding, message }: IncomingMessage) {
   running.set(key, controller);
   let response: object;
   try {
-    response = await answerLocalAgentMcp(bindings.get(binding), message, controller.signal);
+    response = await answerLocalAgentMcp(bindings.get(binding)?.(), message, controller.signal);
   } catch (error) {
     // 工具里没料到的错误照实告诉 AI，它可以换个做法；界面上不弹窗
     response = { jsonrpc: "2.0", id: message.id ?? null, error: { code: -32603, message: String(error) } };
@@ -138,14 +139,18 @@ function ensureListening(): Promise<void> {
 
 export type LocalAgentWhiteboardTools = { servers: McpServer[]; dispose(): void };
 
-/** 给一段本机 AI 程序的会话开白板工具。草稿没有文件，工具用不了，不开 */
-export async function openLocalAgentWhiteboardTools(project: Project): Promise<LocalAgentWhiteboardTools> {
-  if (!project.canonicalProjectPath) return { servers: [], dispose() {} };
+/**
+ * 给本机 AI 程序开白板工具。board 每次调用工具时现取：对话开着时用户可以换白板、关白板。
+ * 取到的是草稿（没有文件）或什么都没取到时，那一次调用照实报错。
+ */
+export async function openLocalAgentWhiteboardTools(
+  board: () => Project | undefined,
+): Promise<LocalAgentWhiteboardTools> {
   await ensureListening();
   endpoint ??= invoke<Endpoint>("local_agent_mcp_endpoint");
   const { urlPrefix, token } = await endpoint;
   const binding = crypto.randomUUID();
-  bindings.set(binding, project);
+  bindings.set(binding, board);
   return {
     servers: [
       {
