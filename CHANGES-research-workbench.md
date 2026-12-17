@@ -2207,3 +2207,8 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 换白板时先取回那块的对象引用再让发消息；取回之前不保存引用表，免得拿空表把原来的盖掉。
 - 文案：`ai.chat.ownerBoard`、`ownerFolder` 合成 `owner`，`historyHintFolder` 并进 `historyHint`，`ai.composer.board` 改成说明「切到别的白板下一条消息就换」；`zh_TW.yml` 用 sync-locales 生成。
 - 测试：新增 `AIWindowBoards.test.tsx`（切白板、切文档、关白板时面板不重建、程序不关，取到的白板对）；`AIReadingContext.test.ts` 加每条消息现取白板、一轮里不换；`LocalAgentTransport.test.ts` 加换白板时发给程序的说明；`AIChatSessionStore.key.test.ts` 加并旧对话；`LocalAgentMcpHost.test.ts` 改成按对话开地址。
+
+### 177. 0.3.4 内测版（2026-12-17）
+
+- 内容是 0.3.3 加上第 173～176 条：灵感库打开就能记、PDF 里截图记灵感；Windows 上能找到装好的 Codex 转接器、启动本机 AI 不再弹黑窗口；内置 skill、组会 PPT 新模板和简图；AI 对话不再跟着白板走。
+- `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.3` 改成 `0.3.4`。
