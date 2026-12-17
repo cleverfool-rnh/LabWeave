@@ -3857,7 +3857,7 @@ research:
       move_nodes: Move cards
       read_pdf_text: Read PDF text
       search_pdf: Search a PDF
-      read_report_guide: Read the report guide
+      read_skill: Read a built-in skill
       read_activity_log: Read the research log
       list_snapshots: List snapshots
       compare_snapshots: Compare snapshots

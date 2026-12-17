@@ -4072,7 +4072,7 @@ research:
       move_nodes: 移動卡片
       read_pdf_text: 讀取 PDF 原文
       search_pdf: 在 PDF 中搜索
-      read_report_guide: 讀取彙報寫法說明
+      read_skill: 讀取內置規範
       read_activity_log: 讀取研究記錄
       list_snapshots: 查看快照
       compare_snapshots: 比較快照
