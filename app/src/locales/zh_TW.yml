@@ -3936,7 +3936,7 @@ research:
     link:
       confirm: 用瀏覽器打開這個鏈接？
     composer:
-      board: 當前白板「{{name}}」，AI 在這張白板上幹活
+      board: AI 現在讀寫的是白板「{{name}}」。切到別的白板，下一條消息就換成那一塊；已經在跑的任務不受影響
       selected: 已選 {{count}} 個
       selectedHint: 這條消息會帶上白板上選中的卡片和連線
       removeSelected: 這條消息不帶選中的內容
@@ -4001,13 +4001,11 @@ research:
       history: 會話歷史
       new: 新建會話
       close: 關閉 AI 面板
-      ownerBoard: "對話保存在白板「{{name}}」中"
-      ownerFolder: "未打開白板時，對話保存在研究文件夾「{{name}}」中"
+      owner: "對話保存在研究文件夾「{{name}}」中，切換白板和文檔時不會換"
       jumpToLatest: 回到底部
       loadFailed: "會話沒加載出來：{{message}}"
       loading: 正在加載會話…
-      historyHint: 每個會話各有自己的聊天記錄，跟著這塊白板保存。
-      historyHintFolder: 沒打開白板時的會話跟著研究文件夾保存；打開白板後換成那塊白板的會話。
+      historyHint: 每個會話各有自己的聊天記錄，都跟著研究文件夾保存，切換白板時不會換。
       titleLabel: 會話標題
       saveTitle: 保存標題
       messageCount: "{{count}} 條消息"

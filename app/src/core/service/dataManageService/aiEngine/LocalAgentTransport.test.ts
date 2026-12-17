@@ -163,6 +163,8 @@ afterEach(async () => {
 async function setup(configure?: (app: AgentApp) => void, draft = false) {
   const references = {} as AIObjectReferenceRegistry;
   const project = {
+    title: "board.prg",
+    canonicalProjectPath: draft ? undefined : "/research/notes/board.prg",
     uri: {
       scheme: draft ? "draft" : "file",
       fsPath: "/research/notes/board.prg",
@@ -563,6 +565,62 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
       { agentId: "codex", sessionId: "acp-new" },
       expect.any(AbortSignal),
     );
+  });
+
+  it("对话不跟着白板：每条消息现取用户正在看的那块，换了就说清，都关了照没开白板说；记录还存在对话自己名下", async () => {
+    const f = await setup();
+    const board = (name: string) =>
+      ({
+        title: `${name}.prg`,
+        canonicalProjectPath: `/research/${name}.prg`,
+        uri: { scheme: "file", fsPath: `/research/${name}.prg`, toString: () => `file:///research/${name}.prg` },
+        metadata: { workbench: { id: crypto.randomUUID() } },
+        aiEngine: { prepareProjectReferences: vi.fn(async () => f.references) },
+      }) as unknown as Project;
+    const first = board("first");
+    const second = board("second");
+    let looking: Project | undefined = first;
+    const transport = new LocalAgentTransport({
+      project: f.project,
+      references: f.references,
+      agentId: "codex",
+      pathOverride: "/custom/codex-acp",
+      board: () => looking,
+    });
+    cleanups.push(() => transport.dispose());
+    const send = (text: string) =>
+      transport.sendMessages({
+        trigger: "submit-message",
+        chatId: f.chatId,
+        messageId: undefined,
+        messages: [user(text)],
+        abortSignal: undefined,
+      });
+    await collect(await send("one"));
+    await collect(await send("same board"));
+    looking = second;
+    await collect(await send("two"));
+    looking = undefined;
+    await collect(await send("three"));
+    looking = second;
+    await collect(await send("back"));
+
+    const [one, same, two, three, back] = f.prompts.map(promptText);
+    expect(one).toContain("用户现在看的白板是「first」");
+    expect(one).not.toContain("换了一块白板");
+    expect(same).toContain("用户现在看的白板是「first」");
+    expect(same).not.toContain("<board-changed>");
+    expect(two).toContain("用户换了一块白板，现在看的是「second」");
+    expect(two).toContain("用 dump_workspace 看这一块的内容");
+    expect(three).toContain("现在没有打开白板");
+    expect(three).not.toContain("<board-changed>");
+    expect(back).toContain("用户换了一块白板，现在看的是「second」");
+    expect(first.aiEngine.prepareProjectReferences).toHaveBeenCalledTimes(2);
+    expect(second.aiEngine.prepareProjectReferences).toHaveBeenCalledTimes(2);
+    expect(f.project.aiEngine.prepareProjectReferences).not.toHaveBeenCalled();
+    expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "local_agent_start")).toHaveLength(1);
+    const stored = await actualStore.AIChatSessionStore.loadSession(f.key, f.chatId);
+    expect(stored.localAgents?.codex?.sessionId).toBe("acp-new");
   });
 
   it("第一条是斜杠命令时只发命令，白板说明留到下一条普通消息", async () => {
@@ -1359,7 +1417,7 @@ describe("AIEngine backend selection and settings", () => {
         JSON.parse((fetch.mock.calls.at(-1) as unknown as [unknown, { body: string }])[1].body).contextWindowTokenLimit,
       ).toBe(limit);
     }
-    expect(createFetch).toHaveBeenCalledWith(f.project, f.references);
+    expect(createFetch).toHaveBeenCalledWith(f.project, f.references, undefined);
     Settings.aiBackend = "localAgent";
     Settings.aiLocalAgent = "claude";
     Settings.aiLocalAgentPaths = { claude: "/custom/claude-agent-acp" };

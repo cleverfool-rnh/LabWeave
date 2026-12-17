@@ -3721,7 +3721,7 @@ research:
     link:
       confirm: Open this link in your browser?
     composer:
-      board: "Current board \"{{name}}\": the AI works on this board"
+      board: "The AI now reads and edits the board \"{{name}}\". Switch to another board and the next message uses that one; a task already running is not affected"
       selected: "{{count}} selected"
       selectedHint: This message includes the cards and connections selected on the board
       removeSelected: Leave the selection out of this message
@@ -3786,13 +3786,11 @@ research:
       history: Chat history
       new: New chat
       close: Close AI panel
-      ownerBoard: "Chats here are saved with the board “{{name}}”"
-      ownerFolder: "With no board open, chats are saved with the research folder “{{name}}”"
+      owner: "Chats are saved with the research folder “{{name}}” and stay when you switch boards or documents"
       jumpToLatest: Jump to latest
       loadFailed: "Couldn't load the chats: {{message}}"
       loading: Loading chats…
-      historyHint: Each chat keeps its own history and is saved with this board.
-      historyHintFolder: Chats started with no board open are saved with the research folder. Open a board to switch to that board's chats.
+      historyHint: Each chat keeps its own history. Chats are saved with the research folder and stay when you switch boards.
       titleLabel: Chat title
       saveTitle: Save title
       messageCount: "{{count}} messages"
